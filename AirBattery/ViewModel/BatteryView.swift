@@ -219,6 +219,7 @@ struct mainBatteryView: View {
         }
         .onReceive(dockTimer) { t in refeshPinnedBar() }
         .onReceive(mainTimer) { t in
+            let previousColor = getPowerColor(ib2ab(item))
             if item.hasBattery {
                 InternalBattery.status = getPowerState()
                 let width = statusBarItem.button?.frame.size.width
@@ -241,6 +242,16 @@ struct mainBatteryView: View {
                     InternalBattery.status = iBattery(hasBattery: test_hasib, isCharging: !test_full, isCharged: false, acPowered: test_ac, timeLeft: "", batteryLevel: test_iblevel)
                     item = InternalBattery.status
                 }
+            }
+            // SwiftUI updates the hosted view's layers directly, which does not mark the
+            // AppKit status item dirty. The menu bar keeps a separate replicant copy of the
+            // item and only refreshes it when a view inside the item is invalidated, so a
+            // colour-only change (e.g. Low Power Mode turning the bar orange) left that copy
+            // on the old colour. Space switches then crossfaded the stale colour with the
+            // live one. Invalidate the button whenever the colour actually changes.
+            if getPowerColor(ib2ab(item)) != previousColor {
+                statusBarItem.button?.needsDisplay = true
+                statusBarItem.button?.subviews.forEach { $0.needsDisplay = true }
             }
         }
     }

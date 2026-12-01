@@ -296,13 +296,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             // laid out" warning right at startup.
             DispatchQueue.main.async {
                 button.frame = iconView.frame
-                // macOS snapshots menu bar items for Space transitions. If that snapshot is
-                // taken while Low Power Mode paints the icon yellow, it can keep flashing that
-                // old colour after LPM is turned off (the live icon is already green again).
-                // Opting this status item out of snapshot restoration makes macOS use the live
-                // view instead of the stale snapshot.
-                button.window?.disableSnapshotRestoration()
-                button.window?.isRestorable = false
             }
             button.action = #selector(togglePopover(_ :))
         }
