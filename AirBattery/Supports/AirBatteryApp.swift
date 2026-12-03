@@ -364,6 +364,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         }
     }
     
+    func applicationDidResignActive(_ notification: Notification) {
+        // Covers the case where the dropdown is front but not key (e.g. it never got key
+        // status), so resignKey alone would not fire and the window would stay on screen.
+        menuPopover.orderOut(nil)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         if let act = keepAliveActivity { ProcessInfo.processInfo.endActivity(act) }
 
@@ -472,6 +478,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             origin.y = max(visible.minY + 8, origin.y)
         }
         menuPopover.setFrameOrigin(origin)
+        // A borderless window only becomes key when its app is active. Without this the
+        // dropdown was shown but never key, so it never received resignKey and clicking
+        // outside it (the desktop, another app) left it on screen. Activating first makes
+        // MenuBarPopoverWindow.resignKey order it out like a native menu.
+        NSApp.activate(ignoringOtherApps: true)
         menuPopover.makeKeyAndOrderFront(nil)
     }
     
@@ -545,6 +556,30 @@ final class MenuBarPopoverWindow: NSWindow {
     }
 
     override var canBecomeKey: Bool { true }
+
+    // Native menus close on any click outside them. The window cannot rely on resignKey
+    // alone for that: a borderless status item window may never become key, so no resignKey
+    // is ever sent. A global mouse monitor sees clicks in other apps and the desktop
+    // regardless, and it does not see clicks inside this app, so the status item's own
+    // toggle still works.
+    private var outsideClickMonitor: Any?
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        if outsideClickMonitor == nil {
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                self?.orderOut(nil)
+            }
+        }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+    }
 
     override func resignKey() {
         super.resignKey()
