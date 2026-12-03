@@ -5,6 +5,10 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+### Fixed
+
+- Clicking outside the menu bar dropdown now hides it, as a native menu does.
+
 ## [1.6.7] - 2026-11-23
 
 ### Changed
