@@ -1,75 +1,160 @@
-# 
-<p align="center">
-<img src="./AirBattery/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="200" height="200" />
-<h1 align="center">AirBattery</h1>
-<h3 align="center">Get battery usage of all devices on Mac and show them on the Dock / StatusBar / Widgets!
+<div align="center">
 
-<p align="center"><b>Callie's Patch — v1.6.6</b></p>
+  <img src="./AirBattery/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="128" alt="AirBattery app icon" />
 
-This is a personally-patched fork with a batch of bug fixes and new features on top of the original project. See [CHANGELOG.md](https://github.com/wiggly-sheets/Air-Battery/blob/main/CHANGELOG.md) for the full list of what's changed. Highlights from this round:
+  <h1>AirBattery</h1>
 
-- Fixed a real crash bug — the app could randomly quit or fail to launch, especially right after waking from sleep
-- Fixed duplicate device rows showing up for the same Bluetooth accessory
-- Fixed iPad/iPhone/Apple Watch battery only refreshing while the dropdown was open
-- Fixed low-battery/fully-charged notifications never arriving for some devices
-- Fixed AirPods Pro 2 (and other BLE-only accessories) disappearing entirely on macOS Sequoia
-- Fixed the hover-state device row (time remaining / "mins ago" text) getting visually crushed into a single-character column for pinned devices with several action buttons showing at once
-- Fixed a pinned menu-bar device's icon getting permanently stuck on the generic Bluetooth placeholder after its real device type resolved, instead of updating to match
-- Fixed "Battery Level (Low to High)" sorting — a device reported *through* another device (like an Apple Watch via its paired iPhone) no longer gets stuck sorting by that other device's battery level instead of its own
-- Fixed the Settings window sidebar being drag-resizable when it should be a fixed size
-- Added: mute low-battery alerts per device, Low Power Mode toggle in the dropdown, "always show earbuds separately" option, Copy Device ID button, white widget background option, battery bar for pinned menu bar devices, and a device sort-order picker (name or battery level)
-- Modernized: moved the minimum supported macOS version up to 14.0 and updated the codebase to match — modern SwiftUI navigation (`NavigationSplitView`), the newer two-value `onChange` API, and current IOKit constants, instead of carrying legacy fallback code for old macOS versions this build's users are unlikely to be on anyway
-- Added: menu bar time remaining and time to full for the built-in Mac battery, with position and format options, plus a percentage-only menu bar style
-- Added: native Settings window and a polished dropdown with a Liquid Glass background on macOS 26 and later
-- Fixed: the Low Power Mode toggle now works, and repeated toggles no longer ask for a password
+  <p><b>Every battery you own, on the Mac you are using.</b></p>
 
-> Note: This build is signed "Sign to Run Locally" under a free personal Apple Developer account and is not notarized. Auto-updates are disabled — check back on this repo for new releases.
+  <p>
+    iPhone, iPad, Apple Watch, AirPods and the Mac itself, with a menu bar icon,<br/>
+    a Dock window and widgets that look native.
+  </p>
 
+  <p>
+    <a href="https://github.com/wiggly-sheets/Air-Battery/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wiggly-sheets/Air-Battery/ci.yml?branch=main&label=build" alt="Build status" /></a>
+    <a href="https://github.com/wiggly-sheets/Air-Battery/blob/main/LICENSE"><img src="https://img.shields.io/github/license/wiggly-sheets/Air-Battery?color=blue" alt="License: AGPL-3.0" /></a>
+    <a href="https://github.com/wiggly-sheets/Air-Battery/releases/latest"><img src="https://img.shields.io/github/v/release/wiggly-sheets/Air-Battery?label=latest&color=red" alt="Latest release" /></a>
+    <a href="https://github.com/wiggly-sheets/Air-Battery/releases"><img src="https://img.shields.io/github/downloads/wiggly-sheets/Air-Battery/total?label=downloads&color=orange" alt="Total downloads" /></a>
+  </p>
 
-## Installation and Usage
-### System Requirements:
-- macOS 14.0 and Later *(raised from the original project's macOS 11.0 minimum, so this build could move onto modern SwiftUI/IOKit APIs instead of carrying legacy fallback code)*
+  <p>
+    <a href="https://github.com/wiggly-sheets/Air-Battery/releases/latest"><b>Download</b></a>
+    &nbsp;·&nbsp;
+    <a href="#installation">Install guide</a>
+    &nbsp;·&nbsp;
+    <a href="#build-from-source">Build from source</a>
+    &nbsp;·&nbsp;
+    <a href="CHANGELOG.md">Changelog</a>
+  </p>
 
-### Homebrew:
+</div>
+
+---
+
+AirBattery reads the battery level of devices around your Mac and shows it where you already look: the menu bar, the Dock, and widgets. It needs no configuration, and discovers devices through the Nearbility engine on its own.
+
+> [!NOTE]
+> This build is signed "Sign to Run Locally" under a free personal Apple Developer account and is not notarized. Auto-updates are disabled, so check this repository for new releases.
+
+## Where this build comes from
+
+This repository is a fork of [Callie's patch](https://github.com/callieskye/Air-Battery), which is itself a patched fork of the original [AirBattery](https://github.com/lihaoyun6/AirBattery) by lihaoyun6. The history is kept intact, so the split below is exactly what each layer adds.
+
+### Taken from Callie's patch
+
+Everything below was already in the fork this one started from, and is not our work:
+
+- The crash that could quit the app or keep it from launching, especially after waking from sleep
+- Duplicate rows for the same Bluetooth accessory
+- iPhone, iPad and Apple Watch batteries only refreshing while the dropdown was open
+- Low-battery and fully-charged notifications silently never arriving
+- AirPods Pro 2 and other BLE-only accessories disappearing on macOS Sequoia
+- The hover row for pinned devices collapsing to a one-character column
+- A pinned menu bar device keeping the generic Bluetooth placeholder after its type resolved
+- "Battery Level (Low to High)" sorting a device by the level of the device reporting it
+- The Settings sidebar being resizable when the window is a fixed size
+- Per-device alert muting, the Low Power Mode toggle, "always show earbuds separately", Copy Device ID, a white widget background, the pinned battery bar, and the sort-order picker
+- The move from macOS 11 to macOS 14, with `NavigationSplitView`, the two-value `onChange`, and current IOKit constants
+
+### Added by this fork
+
+- **Menu bar time remaining and time to full** for the built-in Mac battery, each with its own toggle, plus left, right, top and bottom placement and a compact `2h15m` or long `2 hours 15 minutes` format
+- **Percentage-only menu bar style** that hides the battery outline
+- **Custom menu bar dropdown** instead of the system popover chrome, with a smaller corner radius and a Liquid Glass background on macOS 26 and later
+- **A native Settings window** with no toolbar flash, and a status item that no longer trips an AppKit layout warning at launch
+- **A Low Power Mode toggle that works**, running `pmset` through a narrowly scoped `sudoers` rule so a second toggle no longer asks for a password
+- **Orange battery indicator** in Low Power Mode
+- **Dropdown closes on a click outside it**, the way a native menu does
+- **Signed and packaged releases**: one disk image per architecture, `checksums.txt`, a GitHub Actions release workflow, and a Homebrew cask
+
+## Installation
+
+### System requirements
+
+- macOS 14.0 or later on Apple silicon or Intel
+
+### Homebrew
+
 ```bash
 brew tap wiggly-sheets/homebrew-tap
 brew trust wiggly-sheets/homebrew-tap
 brew install --cask air-battery
 ```
 
-### Usage: 
-- After AirBattery is started, it will be displayed on both the Dock and the status bar by default, or only one of them (can be configured)  
-- AirBattery will automatically search for all devices supported by the **"Nearbility Engine"** without manual configuration.  
-- Click the Dock icon / status bar icon, or add a widget to view the battery usage of your devices.  
-- You can also use the **"Nearcast"** feature to check the battery usage of other Macs and their peripherals in the LAN at any time.  
-- You can also change the status bar icon to a real-time battery icon in preferences, just like the one that comes with the system.  
-- If necessary, you can hide certain devices in the Dock menu or status bar menu, and unhide them at any time.  
-- For devices pinned to the menu bar, you can show a battery bar graphic instead of a plain percentage (Settings → Display).
-- Devices can be sorted by name or by battery level instead of discovery order (Settings → Display → Sorting).
-- AirPods-style devices can be set to always show Case/Left/Right separately instead of merging when their levels are close (Settings → Nearbility).
+### Direct download
+
+Grab `AirBattery-<version>-arm64.dmg` or `AirBattery-<version>-x86_64.dmg` from [Releases](https://github.com/wiggly-sheets/Air-Battery/releases), and check it against `checksums.txt`.
+
+### Uninstall
+
+The optional Low Power Mode toggle installs one rule outside the app bundle. Remove it with:
+
+```bash
+sudo rm /etc/sudoers.d/airbattery
+```
+
+## Usage
+
+- AirBattery starts on both the Dock and the menu bar, or only one of them, as configured
+- It finds every device the **Nearbility Engine** supports without manual setup
+- Click the Dock icon, the menu bar icon, or a widget to read the batteries
+- **Nearcast** shows the batteries of other Macs and their peripherals on the same network
+- The menu bar icon can be a live battery gauge, a percentage, or a percentage alone
+- Devices can be hidden from the Dock and menu bar lists, and unhidden at any time
+- Pinned devices can show a battery bar instead of a plain percentage (Settings → Display)
+- Devices sort by name or by battery level (Settings → Display → Sorting)
+- The Mac's own battery can show time remaining, time to full, or both, in any edge of the icon (Settings → Display → Menu Bar)
+- AirPods-style devices can always show Case, Left and Right separately (Settings → Nearbility)
 
 ## Q&A
+
 **1. Why is my iPhone / iPad / Apple Watch not showing up?**
-> Please make sure the iPhone / iPad has trusted this Mac ***(and connected the Mac with a data cable at least once while AirBattery is running to pair)***. Then just make sure it is on the same LAN as the Mac.  
+> Make sure the device has trusted this Mac ***(and has connected over a data cable at least once while AirBattery was running to pair)***, then keep it on the same network as the Mac.
 
 **2. Does my Apple Watch need to be pre-connected?**
-> No, when AirBattery detects a paired iPhone via WiFi or USB, it will automatically read the battery data of the Apple Watch paired with it **(iPhone discovered via Bluetooth does not support reading the watch battery!)** 
+> No. When AirBattery finds a paired iPhone over Wi-Fi or USB it reads the battery of the Watch paired with it. An iPhone found over Bluetooth cannot report the Watch.
 
-**3. Why do some device name have a ⚠️ symbol?**
-> If this symbol appears, it means that the device has not updated its battery information for more than ten minutes, and may be offline or turned off.  
+**3. Why do some device names have a ⚠️ symbol?**
+> The device has not updated its battery information for more than ten minutes, so it may be offline or powered off.
 
-**4. My iPhone is not connected to WiFi, can I get the battery info?**
-> Enable the **`iPhone / iPad(Cellular) over BT`** in the preferences, and keep the device's Bluetooth turned on ***(Only supports iPhone or cellular iPad!)***  
+**4. My iPhone is not on Wi-Fi. Can I still get its battery?**
+> Enable **`iPhone / iPad(Cellular) over BT`** in the settings and keep Bluetooth on the device. Cellular iPhone and iPad only.
 
 **5. Why does AirBattery need Bluetooth permission?**
-> AirBattery needs Bluetooth to capture packets from peripheral devices in order to parse their battery information. On macOS Sequoia and later, this permission must be explicitly declared or the app may fail to detect any BLE-only accessories (like AirPods Pro 2) at all.
+> Bluetooth is how the app captures packets from nearby devices and parses their battery data. On macOS Sequoia and later the permission must be declared explicitly, or BLE-only accessories such as AirPods Pro 2 are not detected at all.
 
 **6. I'm not getting low-battery notifications for a device.**
-> Check that the device has an alert configured in its settings, and that it isn't muted via the speaker icon next to it in the device list. If you were on an older build, this was a known bug that's now fixed — devices past their notification cooldown will always get checked now instead of sometimes being silently skipped.
+> Check that an alert is configured for the device and that it is not muted with the speaker icon next to it in the device list.
 
-**7. Can I stop AirPods Case/Left/Right from merging into one row?**
-> Yes — enable "Always show earbuds separately" in Settings → Nearbility to always show all three as distinct rows regardless of how close their battery levels are.
+**7. Can I stop the AirPods case, left and right from merging into one row?**
+> Yes. Turn on "Always show earbuds separately" in Settings → Nearbility to show all three as separate rows whatever their levels are.
 
-**8. I picked "Battery Level (Low to High)" and a device is still in the wrong spot.**
-> This was a bug in earlier builds — some devices (like an Apple Watch, which reports its battery through its paired iPhone rather than directly) got stuck sorting by the *other* device's level instead of their own. It's fixed now; every device sorts independently by its own battery level in both directions.
+**8. Why did the dropdown close when I clicked somewhere else?**
+> That is deliberate since 1.6.8. It behaves like a native menu.
 
+## Build from source
+
+Requirements: Xcode 27 or later and the macOS 27 SDK for release builds.
+
+```bash
+make build                          # Debug app in Xcode's DerivedData
+make test                           # changelog check
+make app                            # arm64 and x86_64 Release bundles
+make release-artifacts VERSION=1.6.8 # both disk images and checksums.txt
+make verify VERSION=1.6.8           # version, architecture, bundles, signature
+make release VERSION=1.6.9          # bump, test, build, verify, commit, tag
+make install                        # host-architecture app into ~/Applications
+```
+
+`make release` never pushes. Push the branch and the tag yourself; the tag is what starts the release workflow.
+
+## Releases
+
+Each tag `vX.Y.Z` builds an arm64 and an x86_64 disk image, writes `checksums.txt`, and takes its notes from the matching `CHANGELOG.md` section. Signing stays ad-hoc.
+
+## Credits and license
+
+- Original app: [lihaoyun6/AirBattery](https://github.com/lihaoyun6/AirBattery)
+- Patched fork this build came from: [callieskye/Air-Battery](https://github.com/callieskye/Air-Battery)
+- License: [AGPL-3.0](LICENSE)
