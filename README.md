@@ -94,6 +94,13 @@ The optional Low Power Mode toggle installs one rule outside the app bundle. Rem
 sudo rm /etc/sudoers.d/airbattery
 ```
 
+## Updating
+
+`brew upgrade --cask air-battery` installs the latest release over the old one. A manual install is
+a swap: download the new disk image, drag AirBattery to Applications and choose **Replace**. Settings
+live in `UserDefaults` outside the app, so they survive the update. The scoped sudoers rule stays in
+place, so Low Power Mode keeps working after an update.
+
 ## Usage
 
 - AirBattery starts on both the Dock and the menu bar, or only one of them, as configured
