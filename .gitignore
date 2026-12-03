@@ -94,3 +94,4 @@ AirBattery-*.dmg
 AirBattery-*.dmg.sha256
 dmgstage/
 release/
+.DS_Store
