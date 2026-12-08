@@ -5,6 +5,8 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+## [1.6.9] - 2026-12-08
+
 ### Fixed
 
 - The bundled `comptest` helper no longer crashes after the scan timeout. It now looks the device up directly instead of waiting for a USB attach event, which left the helper with an uninitialized device handle on Wi-Fi-only devices. The helper is built from the new `AirBattery/libimobiledevice/comptest.c`.
