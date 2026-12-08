@@ -5,6 +5,30 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+### Fixed
+
+- The bundled `comptest` helper no longer crashes after the scan timeout. It now looks the device up directly instead of waiting for a USB attach event, which left the helper with an uninitialized device handle on Wi-Fi-only devices. The helper is built from the new `AirBattery/libimobiledevice/comptest.c`.
+- The remaining `system_profiler` and `killall` helper calls now have timeouts, so a hung tool cannot stall a scan or app launch.
+- Helper output is collected through a temporary file instead of a pipe, so a child process that outlives its timeout can no longer block the app by holding the pipe open.
+- Reading the reminder and hardware lists no longer force-casts, and an empty `system_profiler` hardware list is ignored instead of indexed.
+- The startup Bluetooth cache is fetched off the main thread, so a slow `system_profiler` call no longer blocks the menu bar from appearing.
+- Empty or malformed Bluetooth JSON entries are skipped instead of indexed or force-cast, which could crash a scan.
+- Low-battery notification state is now lock-protected, so concurrent device updates cannot corrupt the notified-device set.
+- Built-in battery reads use safe numeric conversions for IOKit values instead of force-casts, and a missing power-source snapshot or unexpected shape is skipped.
+- The classic Bluetooth device list is lock-protected, so overlapping scans cannot corrupt it.
+- A missing status-bar icon asset no longer crashes the app.
+- On first launch, the built-in Mac battery now appears once the hardware model lookup finishes instead of staying hidden for the session. A failed lookup no longer overwrites a valid cached model.
+- Pinned, muted and blocked device lists are read as string arrays instead of force-cast arrays.
+- Periodic Bluetooth scans now receive a clean timer tick instead of the timer object, so they no longer risk taking the slow startup scan path.
+- The device list is written atomically, so an interrupted save cannot leave a truncated file.
+- Helper timeouts now signal the child process tree, so a killed shell cannot leave `idevicesyslog` or `system_profiler` running.
+- iDevice scans are coalesced instead of stacked, so a slow scan no longer spawns overlapping helper runs.
+- The periodic widget Bluetooth refresh runs off the main thread, so a slow `system_profiler` call no longer freezes the interface.
+- Built-in battery status is lock-protected, Bluetooth registry iterators are released per device, and one malformed Bluetooth device no longer skips the rest of the scan.
+- The Mac model is read from cache at launch and refreshed in the background, so the menu bar appears without waiting for `system_profiler`.
+- Nearcast filenames derived from a peer name are sanitized before saving.
+- Opening Settings no longer runs an unnecessary synchronous hardware lookup that could block the window.
+
 ## [1.6.8] - 2026-12-03
 
 ### Fixed
