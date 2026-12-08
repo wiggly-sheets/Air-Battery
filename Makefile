@@ -15,6 +15,10 @@ INSTALL_DIR ?= $(HOME)/Applications
 INSTALL_PATH = $(INSTALL_DIR)/$(APP_BUNDLE)
 VERSION      := $(shell cat VERSION 2>/dev/null || echo 0.0.0)
 RELEASE_DIR  = release
+COMPTEST_SRC = AirBattery/libimobiledevice/comptest.c
+COMPTEST_BIN = AirBattery/libimobiledevice/bin/comptest
+IMD_PREFIX   = $(shell brew --prefix libimobiledevice 2>/dev/null)
+PLIST_PREFIX = $(shell brew --prefix libplist 2>/dev/null)
 DMG_ARM      = $(RELEASE_DIR)/AirBattery-$(VERSION)-arm64.dmg
 DMG_INTEL    = $(RELEASE_DIR)/AirBattery-$(VERSION)-x86_64.dmg
 CHECKSUMS    = $(RELEASE_DIR)/checksums.txt
@@ -65,7 +69,7 @@ else
 RELEASE_VERSION := $(strip $(RELEASE))
 endif
 
-.PHONY: help build test verify app app-arm app-intel app-universal \
+.PHONY: help build test comptest verify app app-arm app-intel app-universal \
 	dmg dmg-arm dmg-intel dmg-universal \
 	release-artifacts release-notes release install run clean
 
@@ -78,6 +82,7 @@ help:
 		'  help                 List every target (default).' \
 		'  build                Build the Debug app.' \
 		'  test                 Run the changelog check.' \
+		'  comptest             Rebuild the bundled comptest helper.' \
 		'  verify               Check both built apps: version, architecture, embedded bundles, signature.' \
 		'  app                  Build the arm64 and x86_64 Release app bundles.' \
 		'  app-arm              Build the Apple silicon (arm64) bundle.' \
@@ -109,6 +114,18 @@ build:
 
 test:
 	./scripts/changelog.sh check
+
+# Manual target. The app build copies the committed binary as-is, so run this
+# after editing comptest.c and commit the rebuilt bin/comptest. Headers come
+# from Homebrew, but the binary links the bundled 1.0.6 dylibs, not Homebrew's.
+comptest:
+	@test -n "$(IMD_PREFIX)" && test -n "$(PLIST_PREFIX)" || { echo "error: run brew install libimobiledevice libplist for the headers."; exit 1; }
+	clang -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \
+		-I"$(IMD_PREFIX)/include" -I"$(PLIST_PREFIX)/include" \
+		-o $(COMPTEST_BIN) $(COMPTEST_SRC) \
+		AirBattery/libimobiledevice/lib/libimobiledevice-1.0.6.dylib \
+		AirBattery/libimobiledevice/lib/libplist-2.0.4.dylib
+	@echo "Built $(COMPTEST_BIN)"
 
 app: app-arm app-intel
 
