@@ -12,15 +12,24 @@ import IOBluetooth
 class BTDBattery {
     var scanTimer: Timer?
     static var allDevices = [String]()
+    private static let allDevicesLock = NSLock()
     @AppStorage("readBTHID") var readBTHID = true
     
     func startScan() {
         let interval = TimeInterval(59 * updateInterval)
-        scanTimer = Timer.scheduledTimer(timeInterval: interval, target: self, selector: #selector(scanDevices), userInfo: nil, repeats: true)
+        scanTimer = Timer.scheduledTimer(timeInterval: interval, target: self, selector: #selector(scanTimerFired), userInfo: nil, repeats: true)
         print("ℹ️ Start scanning Bluetooth HID devices...")
         scanDevices(longScan: true)
     }
     
+    // Timer invokes its selector with the Timer as an argument. Do not point a repeating
+    // timer at scanDevices(longScan:) - the Timer object was being read as Bool, so the
+    // periodic scan could take the expensive 2h startup path. This no-argument hop keeps
+    // the periodic call on the short path.
+    @objc private func scanTimerFired() {
+        scanDevices()
+    }
+
     @objc func scanDevices(longScan: Bool = false) {
         Thread.detachNewThread {
             if self.readBTHID {
@@ -43,7 +52,9 @@ class BTDBattery {
                     BTDBattery.getOtherDevice(last: "\(59 * updateInterval)s", timeout: 10)
                 }
                 let connects = BTDBattery.getConnected()
+                BTDBattery.allDevicesLock.lock()
                 let names = BTDBattery.allDevices.filter({ connects.contains($0) })
+                BTDBattery.allDevicesLock.unlock()
                 for name in names {
                     if var device = AirBatteryModel.getByName(name) {
                         device.lastUpdate = Date().timeIntervalSince1970
@@ -111,7 +122,9 @@ class BTDBattery {
             let status = statusStr == "+" ? 1 : 0
             if name == "" { name = "\(type) (\(mac))" }
             if connected.contains(mac) {
-                if let index = allDevices.firstIndex(of: name) { allDevices[index] = name } else { allDevices.append(name) }
+                allDevicesLock.lock()
+                if allDevices.firstIndex(of: name) == nil { allDevices.append(name) }
+                allDevicesLock.unlock()
                 AirBatteryModel.updateDevice(Device(deviceID: mac, deviceType: type, deviceName: name, batteryLevel: min(100, max(0, level)), isCharging: status, parentName: parent, lastUpdate: Date().timeIntervalSince1970, realUpdate: isoFormatter.date(from: time)?.timeIntervalSince1970 ?? 0.0))
             }/* else {
                 if let index = allDevices.firstIndex(of: name) { allDevices.remove(at: index) }

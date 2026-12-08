@@ -213,26 +213,19 @@ public func process(path: String, arguments: [String], timeout: Int = 0) -> Stri
     let task = Process()
     task.launchPath = path
     task.arguments = arguments
-    task.standardError = Pipe()
+    task.standardError = FileHandle.nullDevice
 
-    let outputPipe = Pipe()
-    defer { outputPipe.fileHandleForReading.closeFile() }
-    task.standardOutput = outputPipe
-
-    if timeout != 0 {
-        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(timeout)) {
-            if task.isRunning {
-                task.terminate()
-                // Escalate if still running shortly after terminate
-                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) {
-                    if task.isRunning {
-                        let pid = task.processIdentifier
-                        _ = process(path: "/bin/kill", arguments: ["-9", String(pid)], timeout: 1)
-                    }
-                }
-            }
-        }
+    // Write stdout to a file, not a pipe. A killed shell can leave a grandchild
+    // (log show, system_profiler) holding the pipe open, which would block
+    // readDataToEndOfFile() past the timeout. Files have no such reader.
+    let outputURL = FileManager.default.temporaryDirectory.appendingPathComponent("airbattery-\(UUID().uuidString)")
+    FileManager.default.createFile(atPath: outputURL.path, contents: nil)
+    guard let outputHandle = FileHandle(forWritingAtPath: outputURL.path) else { return nil }
+    defer {
+        try? outputHandle.close()
+        try? FileManager.default.removeItem(at: outputURL)
     }
+    task.standardOutput = outputHandle
 
     do {
         try task.run()
@@ -241,7 +234,31 @@ public func process(path: String, arguments: [String], timeout: Int = 0) -> Stri
         return nil
     }
 
-    let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+    if timeout != 0 {
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(timeout)) {
+            if task.isRunning {
+                // The task is usually a shell script. SIGTERM to the shell alone does not
+                // reach a foreground child such as idevicesyslog, which then keeps running
+                // and holds a usbmuxd connection. Signal the direct children first.
+                let pid = task.processIdentifier
+                _ = process(path: "/usr/bin/pkill", arguments: ["-TERM", "-P", String(pid)], timeout: 1)
+                task.terminate()
+                // Escalate if still running shortly after terminate.
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) {
+                    // Guard the whole escalation: if the shell has already exited, its pid
+                    // may belong to an unrelated process by now.
+                    if task.isRunning {
+                        _ = process(path: "/usr/bin/pkill", arguments: ["-KILL", "-P", String(pid)], timeout: 1)
+                        _ = process(path: "/bin/kill", arguments: ["-9", String(task.processIdentifier)], timeout: 1)
+                    }
+                }
+            }
+        }
+    }
+
+    task.waitUntilExit()
+
+    let outputData = (try? Data(contentsOf: outputURL)) ?? Data()
     let output = String(decoding: outputData, as: UTF8.self)
 
     if output.isEmpty { return nil }
@@ -413,9 +430,10 @@ func isGroudIDValid(id: String) -> Bool {
 }
 
 func getMacDeviceType() -> String {
-    guard let result = process(path: "/usr/sbin/system_profiler", arguments: ["SPHardwareDataType", "-json"]) else { return "Mac" }
+    guard let result = process(path: "/usr/sbin/system_profiler", arguments: ["SPHardwareDataType", "-json"], timeout: 15) else { return "Mac" }
     if let json = try? JSONSerialization.jsonObject(with: Data(result.utf8), options: []) as? [String: Any],
        let SPHardwareDataTypeRaw = json["SPHardwareDataType"] as? [Any],
+       !SPHardwareDataTypeRaw.isEmpty,
        let SPHardwareDataType = SPHardwareDataTypeRaw[0] as? [String: Any],
        let model = SPHardwareDataType["machine_name"] as? String{
         return model.lowercased().replacingOccurrences(of: " ", with: "")
@@ -465,17 +483,17 @@ func getFirstNCharacters(of string: String, count: Int) -> String? {
     return String(substring)
 }
 
-func generateSymmetricKey(password: String) -> SymmetricKey {
-    let pass = substring(from: password, start: 15, length: 8)
+func generateSymmetricKey(password: String) -> SymmetricKey? {
+    guard let pass = substring(from: password, start: 15, length: 8) else { return nil }
     let salt = String(password.prefix(15))
-    let passwordData = Data(pass!.utf8)
+    let passwordData = Data(pass.utf8)
     let saltData = salt.data(using: .utf8)!
     let derivedKey = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: passwordData), salt: saltData, info: Data(), outputByteCount: 32)
     return derivedKey
 }
 
 func encryptString(_ string: String, password: String) -> String? {
-    let key = generateSymmetricKey(password: password)
+    guard let key = generateSymmetricKey(password: password) else { return nil }
     let stringData = Data(string.utf8)
     
     do {
@@ -488,7 +506,7 @@ func encryptString(_ string: String, password: String) -> String? {
 }
 
 func decryptString(_ string: String, password: String) -> String? {
-    let key = generateSymmetricKey(password: password)
+    guard let key = generateSymmetricKey(password: password) else { return nil }
     
     do {
         guard let data = Data(base64Encoded: string) else { return nil }
