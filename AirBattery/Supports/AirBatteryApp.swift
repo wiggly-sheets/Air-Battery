@@ -189,9 +189,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         )
         
         updateDelay = updateInterval
-        machineType = getMacDeviceType()
+        // Use the cached machine type for the first render and refresh it off the main
+        // thread. system_profiler can take seconds, and blocking launch here delayed the
+        // menu bar. BatteryView re-reads the status once the real type is stored.
+        machineType = ud.string(forKey: "machineType") ?? "mac"
         deviceName = getMacDeviceName()
         InternalBattery.status = getPowerState()
+        DispatchQueue.global(qos: .utility).async {
+            let type = getMacDeviceType()
+            // "mac" is the failure fallback. Do not let one profiler timeout overwrite a
+            // good cached model and turn the internal battery off mid-session.
+            guard type != "mac" else { return }
+            DispatchQueue.main.async {
+                self.machineType = type
+                InternalBattery.status = getPowerState()
+            }
+        }
         
         if showOn == "dock" || showOn == "both" { NSApp.setActivationPolicy(.regular) }
         isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds, .withTimeZone]
@@ -232,7 +245,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         print("⚙️ Launch AirBattery at login = \(launchAtLogin)")
         print("⚙️ Icon mode = \(showOn)")
         if ncGroupID != "" { if nearCast { netcastService.resume() } }
-        if let result = process(path: "/usr/sbin/system_profiler", arguments: ["SPBluetoothDataType", "-json"]) { SPBluetoothDataModel.shared.data = result }
+        // Fetch the Bluetooth cache off the main thread: this call can take several
+        // seconds (and up to 20 with the timeout), and blocking applicationWillFinishLaunching
+        // with it kept the menu bar from appearing. Magic devices are scanned once it lands.
+        let initialMagicScan = {
+            DispatchQueue.main.async { MagicBattery.shared.scanDevices() }
+        }
+        DispatchQueue.global(qos: .utility).async {
+            SPBluetoothDataModel.shared.refeshData(completion: { _ in initialMagicScan() }, error: initialMagicScan)
+        }
         
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             if let error = error { print("⚠️ Notification authorization denied: \(error.localizedDescription)") }
@@ -241,7 +262,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         
         bleBattery.startScan()
         btdBattery.startScan()
-        MagicBattery.shared.startScan()
         IDeviceBattery.shared.startScan()
 
         // Fixes issue #78 (per-device battery alerts never arriving): batteryAlert() (in
@@ -315,7 +335,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
 
         if showOn == "dock" || showOn == "both" {
             let tipID = "ab.docktile-power.note"
-            let never = ud.object(forKey: "neverRemindMe") as! [String]
+            let never = ud.stringArray(forKey: "neverRemindMe") ?? []
             if !never.contains(tipID) {
                 let alert = createAlert(title: "AirBattery Tips".local, message: "Displaying AirBattery on the Dock will consume more power, it is better to use Menu Bar mode or Widgets.".local, button1: "Don't remind me again", button2: "OK")
                 if alert.runModal() == .alertFirstButtonReturn { ud.setValue(never + [tipID], forKey: "neverRemindMe") }
@@ -324,7 +344,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         
         if readBTHID {
             let tipID = "ab.third-party-device.note"
-            let never = ud.object(forKey: "neverRemindMe") as! [String]
+            let never = ud.stringArray(forKey: "neverRemindMe") ?? []
             if !never.contains(tipID) {
                 let alert = createAlert(title: "AirBattery Tips".local, message: "If some of your devices shows battery level in the Bluetooth menu, but AirBattery doesn't find it. Try disconnecting and reconnecting it, and wait a few minutes.".local, button1: "Don't remind me again", button2: "OK")
                 if alert.runModal() == .alertFirstButtonReturn { ud.setValue(never + [tipID], forKey: "neverRemindMe") }
@@ -348,7 +368,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         // one above) instead of leaving people to stumble onto the GitHub issue to learn it.
         if readIDevice {
             let tipID = "ab.watch-wifi-sync.note"
-            let never = ud.object(forKey: "neverRemindMe") as! [String]
+            let never = ud.stringArray(forKey: "neverRemindMe") ?? []
             if !never.contains(tipID) {
                 // Fixes issue #95 (Apple Pencil half): the Watch-visibility explanation below
                 // was already covering the most common cause reported in that thread, but
@@ -373,7 +393,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     func applicationWillTerminate(_ notification: Notification) {
         if let act = keepAliveActivity { ProcessInfo.processInfo.endActivity(act) }
 
-        _ = process(path: "/usr/bin/killall", arguments: ["idevicesyslog"])
+        _ = process(path: "/usr/bin/killall", arguments: ["idevicesyslog"], timeout: 2)
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -658,7 +678,7 @@ func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) 
 
 @MainActor
 func refeshPinnedBar(unpin: String? = nil) {
-    var pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+    var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     if pinnedList.isEmpty { return }
     if let unpin = unpin { pinnedList.removeAll(where: { $0 == unpin }) }
     var allDevices = AirBatteryModel.getAll()
@@ -680,8 +700,8 @@ func refeshPinnedBar(unpin: String? = nil) {
                 // left showing the Bluetooth symbol indefinitely. Refreshing the image here too
                 // keeps it in sync with the popover.
                 let icon = getDeviceIcon(device)
-                if button.image?.name() != icon {
-                    let image = NSImage(named: icon)!.resized(to: NSSize(width: 17, height: 17))
+                if button.image?.name() != icon, let iconImage = NSImage(named: icon) {
+                    let image = iconImage.resized(to: NSSize(width: 17, height: 17))
                     image.isTemplate = true
                     button.image = image
                 }
@@ -696,9 +716,11 @@ func refeshPinnedBar(unpin: String? = nil) {
             statusItem.autosaveName = "AirBatteryPinned.\(device.deviceName)"
             if let button = statusItem.button {
                 let icon = getDeviceIcon(device)
-                let image = NSImage(named: icon)!.resized(to: NSSize(width: 17, height: 17))
-                image.isTemplate = true
-                button.image = image
+                if let iconImage = NSImage(named: icon) {
+                    let image = iconImage.resized(to: NSSize(width: 17, height: 17))
+                    image.isTemplate = true
+                    button.image = image
+                }
                 setPinnedButtonBatteryDisplay(button, device: device)
                 button.toolTip = device.deviceName
             }

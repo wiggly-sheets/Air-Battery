@@ -205,16 +205,19 @@ struct MultiBatteryView: View {
         .onReceive(widgetViewTimer) {_ in
             if widgetInterval != -1 { WidgetCenter.shared.reloadAllTimelines() }
         }
-        .onReceive(dockTimer) {_ in IDeviceBattery.shared.scanDevices() }
         .onReceive(widgetDataTimer) {_ in
-            SPBluetoothDataModel.shared.refeshData (completion: { result in
-                DispatchQueue.global(qos: .background).async {
-                    MagicBattery.shared.scanDevices()
+            // system_profiler can take seconds. Keep it off the main thread so the
+            // popover and menu bar stay responsive while the cache refreshes.
+            DispatchQueue.global(qos: .background).async {
+                SPBluetoothDataModel.shared.refeshData(completion: { _ in
+                    DispatchQueue.global(qos: .background).async {
+                        MagicBattery.shared.scanDevices()
+                        AirBatteryModel.writeData()
+                    }
+                }, error: {
                     AirBatteryModel.writeData()
-                }
-            }, error: {
-                AirBatteryModel.writeData()
-            })
+                })
+            }
         }
         .onReceive(nearCastTimer) {_ in
             if nearCast && ncGroupID != ""{
@@ -314,7 +317,7 @@ struct popover: View {
     // Support for issue #135 (temporarily mute a device's low-battery alerts without fully
     // hiding it, like the existing hide/pin buttons alongside it).
     @State private var overMuteButton = false
-    @State private var mutedDevices = (ud.object(forKey: "mutedDevices") ?? []) as! [String]
+    @State private var mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
     // Support for issue #129/#117 (feature request): toggle the Mac's Low Power Mode straight
     // from the menu bar dropdown, instead of needing to open System Settings. There's no
     // public Apple API to SET Low Power Mode (only ProcessInfo.isLowPowerModeEnabled to READ
@@ -333,7 +336,7 @@ struct popover: View {
     @State private var hidden = [Int]()
     @State private var hidden2 = [Int]()
     @State private var alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
-    @State private var pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+    @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     @State private var allNearcast = getFiles(withExtension: "json", in: ncFolder)
     
     // Liquid Glass pass, continued: wraps the existing content (unchanged below, renamed to
@@ -624,7 +627,7 @@ struct popover: View {
                                                 if allDevices[index].deviceID != "@MacInternalBattery" {
                                                     if !pinnedList.contains(allDevices[index].deviceName) {
                                                         Button(action: {
-                                                            pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                                             pinnedList.append(allDevices[index].deviceName)
                                                             ud.set(pinnedList, forKey: "pinnedList")
                                                             refeshPinnedBar()
@@ -638,7 +641,7 @@ struct popover: View {
                                                         .onHover{ hovering in overPinButton = hovering }
                                                     } else {
                                                         Button(action: {
-                                                            pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                                             pinnedList.removeAll(where:  { $0 == allDevices[index].deviceName })
                                                             refeshPinnedBar(unpin: allDevices[index].deviceName)
                                                             ud.set(pinnedList, forKey: "pinnedList")
@@ -703,7 +706,7 @@ struct popover: View {
                                                 if allDevices[index].hasBattery {
                                                     if !mutedDevices.contains(allDevices[index].deviceName) {
                                                         Button(action: {
-                                                            mutedDevices = (ud.object(forKey: "mutedDevices") ?? []) as! [String]
+                                                            mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
                                                             mutedDevices.append(allDevices[index].deviceName)
                                                             ud.set(mutedDevices, forKey: "mutedDevices")
                                                         }, label: {
@@ -717,7 +720,7 @@ struct popover: View {
                                                         .onHover{ hovering in overMuteButton = hovering }
                                                     } else {
                                                         Button(action: {
-                                                            mutedDevices = (ud.object(forKey: "mutedDevices") ?? []) as! [String]
+                                                            mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
                                                             mutedDevices.removeAll(where: { $0 == allDevices[index].deviceName })
                                                             ud.set(mutedDevices, forKey: "mutedDevices")
                                                         }, label: {
@@ -734,10 +737,10 @@ struct popover: View {
                                                 if allDevices[index].deviceID != "@MacInternalBattery" {
                                                     Button(action: {
                                                         hidden.append(index)
-                                                        var blackList = (ud.object(forKey: "blackList") ?? []) as! [String]
+                                                        var blackList = ud.stringArray(forKey: "blackList") ?? []
                                                         blackList.append(allDevices[index].deviceName)
                                                         ud.set(blackList, forKey: "blackList")
-                                                        let pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                                        let pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                                         if pinnedList.contains(allDevices[index].deviceName){
                                                             refeshPinnedBar()
                                                         }
@@ -800,7 +803,7 @@ struct popover: View {
                                     if allDevices[index].deviceID != "@MacInternalBattery" {
                                         if !pinnedList.contains(allDevices[index].deviceName) {
                                             Button(action: {
-                                                pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                                 pinnedList.append(allDevices[index].deviceName)
                                                 ud.set(pinnedList, forKey: "pinnedList")
                                                 refeshPinnedBar()
@@ -809,7 +812,7 @@ struct popover: View {
                                             }
                                         } else {
                                             Button(action: {
-                                                pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                                 pinnedList.removeAll { $0 == allDevices[index].deviceName }
                                                 ud.set(pinnedList, forKey: "pinnedList")
                                                 refeshPinnedBar()
@@ -833,7 +836,7 @@ struct popover: View {
                                         }
                                         Button(action: {
                                             hidden.append(index)
-                                            var blackList = (ud.object(forKey: "blackList") ?? []) as! [String]
+                                            var blackList = ud.stringArray(forKey: "blackList") ?? []
                                             blackList.append(allDevices[index].deviceName)
                                             ud.set(blackList, forKey: "blackList")
                                         }) {
@@ -864,10 +867,10 @@ struct popover: View {
                                 if !hidden2.contains(index){
                                     Button(action: {
                                         hidden2.append(index)
-                                        var blackList = (ud.object(forKey: "blackList") ?? []) as! [String]
+                                        var blackList = ud.stringArray(forKey: "blackList") ?? []
                                         blackList.removeAll { $0 == hiddenDevices[index].deviceName }
                                         ud.set(blackList, forKey: "blackList")
-                                        let pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                        let pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                         if pinnedList.contains(hiddenDevices[index].deviceName){
                                             refeshPinnedBar()
                                         }
@@ -961,7 +964,7 @@ struct nearcastView: View {
     @State private var overAlertButton = false
     @State private var overPinButton = false
     @State private var alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
-    @State private var pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+    @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     
     var body: some View {
         Spacer().frame(height: 8)
@@ -1042,7 +1045,7 @@ struct nearcastView: View {
                                     }
                                     if !pinnedList.contains(devices[index].deviceName) {
                                         Button(action: {
-                                            pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                             pinnedList.append(devices[index].deviceName)
                                             ud.set(pinnedList, forKey: "pinnedList")
                                             refeshPinnedBar()
@@ -1056,7 +1059,7 @@ struct nearcastView: View {
                                         .onHover{ hovering in overPinButton = hovering }
                                     } else {
                                         Button(action: {
-                                            pinnedList = (ud.object(forKey: "pinnedList") ?? []) as! [String]
+                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
                                             pinnedList.removeAll { $0 == devices[index].deviceName }
                                             ud.set(pinnedList, forKey: "pinnedList")
                                             refeshPinnedBar()

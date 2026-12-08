@@ -19,7 +19,22 @@ struct iBattery {
 }
 
 class InternalBattery {
-    static var status: iBattery = getPowerState()
+    private static let statusLock = NSLock()
+    private static var _status: iBattery = getPowerState()
+    // Written from the 1 Hz battery timer on main and read from background scan and
+    // Nearcast threads. A plain static var let those reads race the write.
+    static var status: iBattery {
+        get {
+            statusLock.lock()
+            defer { statusLock.unlock() }
+            return _status
+        }
+        set {
+            statusLock.lock()
+            _status = newValue
+            statusLock.unlock()
+        }
+    }
     
     var name: String?
     var timeToFull: Int?
@@ -104,10 +119,10 @@ class InternalFinder {
     public var batteryPresent: Bool {
         get {
             if !self.internalChecked {
-                let snapshot = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-                let sources = IOPSCopyPowerSourcesList(snapshot).takeRetainedValue() as Array
+                let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
+                let sources = snapshot.flatMap { IOPSCopyPowerSourcesList($0)?.takeRetainedValue() as? [CFTypeRef] }
 
-                self.hasInternalBattery = sources.count > 0
+                self.hasInternalBattery = (sources?.count ?? 0) > 0
                 self.internalChecked = true
             }
 
@@ -158,18 +173,24 @@ class InternalFinder {
     fileprivate func getBatteryData() -> InternalBattery {
         let battery = InternalBattery()
 
-        let snapshot = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        let sources = IOPSCopyPowerSourcesList(snapshot).takeRetainedValue() as Array
+        // Any of these IOKit calls can return NULL. Treat that as "no data" instead of
+        // crashing the scan on a machine or moment where the power-source snapshot is empty.
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
+            return battery
+        }
 
         for ps in sources {
-            // Fetch the information for a given power source out of our snapshot
-            let info = IOPSGetPowerSourceDescription(snapshot, ps).takeUnretainedValue() as! Dictionary<String, Any>
+            // Fetch the information for a given power source out of our snapshot.
+            // A source that is not a dictionary is skipped instead of crashing the read.
+            guard let description = IOPSGetPowerSourceDescription(snapshot, ps)?.takeUnretainedValue(),
+                  let info = description as? [String: Any] else { continue }
 
             // Pull out the name and capacity
             battery.name = info[kIOPSNameKey] as? String
 
-            battery.timeToEmpty = info[kIOPSTimeToEmptyKey] as? Int
-            battery.timeToFull = info[kIOPSTimeToFullChargeKey] as? Int
+            battery.timeToEmpty = (info[kIOPSTimeToEmptyKey] as? NSNumber)?.intValue
+            battery.timeToFull = (info[kIOPSTimeToFullChargeKey] as? NSNumber)?.intValue
 
             // Prefer the capacity pair from this power-source description over the raw
             // AppleSmartBattery registry properties fetched below. This is the same pair
@@ -181,8 +202,8 @@ class InternalFinder {
             // by that shrunken "max" inflates the computed percentage above what's actually
             // charged (e.g. reading as 84-89% while the OS itself, and the configured limit,
             // says 80%). Falling back to the raw registry values only if this pair is missing.
-            if let ic = info[kIOPSCurrentCapacityKey] as? Int { battery.currentCapacity = ic }
-            if let im = info[kIOPSMaxCapacityKey] as? Int { battery.maxCapacity = im }
+            if let ic = (info[kIOPSCurrentCapacityKey] as? NSNumber)?.intValue { battery.currentCapacity = ic }
+            if let im = (info[kIOPSMaxCapacityKey] as? NSNumber)?.intValue { battery.maxCapacity = im }
         }
 
         // Capacities (fallback only — see preferred source above)
@@ -245,7 +266,7 @@ class InternalFinder {
 
     fileprivate func getIntValue(_ identifier: CFString) -> Int? {
         if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, identifier, kCFAllocatorDefault, 0) {
-            return value.takeRetainedValue() as? Int
+            return (value.takeRetainedValue() as? NSNumber)?.intValue
         }
 
         return nil
@@ -275,7 +296,7 @@ class InternalFinder {
 
     fileprivate func getBoolValue(_ forIdentifier: CFString) -> Bool? {
         if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, forIdentifier, kCFAllocatorDefault, 0) {
-            return value.takeRetainedValue() as? Bool
+            return (value.takeRetainedValue() as? NSNumber)?.boolValue
         }
 
         return nil
@@ -283,7 +304,7 @@ class InternalFinder {
 
     fileprivate func getTemperature() -> Double? {
         if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, "Temperature" as CFString, kCFAllocatorDefault, 0) {
-            return value.takeRetainedValue() as! Double / 100.0
+            if let number = value.takeRetainedValue() as? NSNumber { return number.doubleValue / 100.0 }
         }
 
         return nil
@@ -291,7 +312,7 @@ class InternalFinder {
 
     fileprivate func getDoubleValue(_ identifier: CFString) -> Double? {
         if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, identifier, kCFAllocatorDefault, 0) {
-            return value.takeRetainedValue() as? Double
+            return (value.takeRetainedValue() as? NSNumber)?.doubleValue
         }
 
         return nil
@@ -307,7 +328,8 @@ class InternalFinder {
 
     fileprivate func getManufactureDate() -> Date? {
         if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, "ManufactureDate" as CFString, kCFAllocatorDefault, 0) {
-            let date = value.takeRetainedValue() as! Int
+            guard let number = value.takeRetainedValue() as? NSNumber else { return nil }
+            let date = number.intValue
 
             let day = date & 31
             let month = (date >> 5) & 15

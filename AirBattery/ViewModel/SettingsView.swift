@@ -507,7 +507,6 @@ struct WidgetView: View {
     // appear so the toggle reflects the real current setting.
     @State private var whiteWidgetBackground = AirBatteryModel.getWhiteWidgetBackground()
 
-    @State var ib = getMacDeviceType().lowercased().contains("book")
     @State var devices = [String]()
 
     var body: some View {

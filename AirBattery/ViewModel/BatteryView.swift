@@ -220,6 +220,15 @@ struct mainBatteryView: View {
         .onReceive(dockTimer) { t in refeshPinnedBar() }
         .onReceive(mainTimer) { t in
             let previousColor = getPowerColor(ib2ab(item))
+            // The first render can happen before the async machine-type lookup finishes,
+            // leaving item.hasBattery false. Adopt the real status as soon as it appears;
+            // the branch below only refreshes item when it already believes a battery exists.
+            if !item.hasBattery, InternalBattery.status.hasBattery {
+                item = InternalBattery.status
+                if intBattOnStatusBar, statusBarItem.button?.frame.size.width != CGFloat(targetWidth()) {
+                    setStatusBar(width: targetWidth())
+                }
+            }
             if item.hasBattery {
                 InternalBattery.status = getPowerState()
                 let width = statusBarItem.button?.frame.size.width

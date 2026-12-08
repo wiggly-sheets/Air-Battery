@@ -93,7 +93,8 @@ class MultipeerService: ObservableObject {
                     print("Data received.")
                     if let jsonString = decryptString(message.content, password: self.ncGroupID) {
                         if let jsonData = jsonString.data(using: .utf8) {
-                            let url = ncFolder.appendingPathComponent("\(message.sender).json")
+                            let sender = message.sender.replacingOccurrences(of: "/", with: "_")
+                            let url = ncFolder.appendingPathComponent("\(sender).json")
                             try? jsonData.write(to: url)
                         } else {
                             print("Failed to convert JSON string to Data.")

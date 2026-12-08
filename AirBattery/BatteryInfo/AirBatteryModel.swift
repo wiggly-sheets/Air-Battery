@@ -91,6 +91,7 @@ class AirBatteryModel {
     // A device is removed from this set (allowed to notify again) once it's seen charging
     // or back above the threshold, so a future low-battery dip notifies again.
     static var lowBatteryNotified: Set<String> = []
+    private static let lowBatteryLock = NSLock()
     static let machineType = ud.string(forKey: "machineType") ?? "Mac"
     // Was hardcoded to "com.lihaoyun6.AirBattery.widget" (the original developer's Bundle
     // Identifier). This string is how the main app and the widget extension locate each
@@ -105,6 +106,14 @@ class AirBatteryModel {
     // what state the actual app was in. Updated to match the widget's real Bundle Identifier.
     static let key = "com.callieskye.AirBattery.widget"
     
+    private static func mutateDevices(_ body: (inout [Device]) -> Void) {
+        updateDeviceLock.lock()
+        defer { updateDeviceLock.unlock() }
+        devicesLock.lock()
+        body(&_Devices)
+        devicesLock.unlock()
+    }
+
     static func updateDevice(_ device: Device) {
         //let blockedItems = (ud.object(forKey: "blockedDevices") as? [String]) ?? [String]()
         //if blockedItems.contains(device.deviceName) { return }
@@ -114,14 +123,14 @@ class AirBatteryModel {
         // atomic (on top of Devices itself now being individually lock-protected), so
         // concurrent updates from different subsystems queue up safely instead of racing or
         // silently dropping.
-        updateDeviceLock.lock()
-        //self.Devices.removeAll(where: {blockedItems.contains($0.deviceName)})
-        if let index = self.Devices.firstIndex(where: { $0.deviceName == device.deviceName }) {
-            self.Devices[index] = device
-        } else {
-            self.Devices.append(device)
+        mutateDevices { devices in
+            //self.Devices.removeAll(where: {blockedItems.contains($0.deviceName)})
+            if let index = devices.firstIndex(where: { $0.deviceName == device.deviceName }) {
+                devices[index] = device
+            } else {
+                devices.append(device)
+            }
         }
-        updateDeviceLock.unlock()
         checkLowBattery(device)
     }
 
@@ -135,17 +144,16 @@ class AirBatteryModel {
         // Fixes issue #135 (feature request): a per-device mute toggle for low-battery alerts,
         // separate from fully hiding the device. The "mutedDevices" list is set/cleared from
         // the mute button added to each device row in ContentView.swift.
-        let mutedDevices = (ud.object(forKey: "mutedDevices") ?? []) as! [String]
+        let mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
         if mutedDevices.contains(device.deviceName) { return }
         let threshold = (ud.object(forKey: "lowBatteryThreshold") as? Int) ?? 20
         let isCharging = device.isCharging != 0 || device.acPowered
+        var shouldNotify = false
+        lowBatteryLock.lock()
         if device.batteryLevel <= threshold && !isCharging && !device.isPaused {
             if !lowBatteryNotified.contains(device.deviceID) {
                 lowBatteryNotified.insert(device.deviceID)
-                createNotification(
-                    title: "Low Battery".local,
-                    message: String(format: "%@ is at %d%%".local, device.deviceName, device.batteryLevel)
-                )
+                shouldNotify = true
             }
         } else if device.batteryLevel > threshold + 5 || isCharging {
             // Reset once it's clearly recovered (charging, or a few points above the
@@ -153,34 +161,41 @@ class AirBatteryModel {
             // avoids re-notifying on every scan while a device hovers right at the threshold.
             lowBatteryNotified.remove(device.deviceID)
         }
+        lowBatteryLock.unlock()
+        if shouldNotify {
+            createNotification(
+                title: "Low Battery".local,
+                message: String(format: "%@ is at %d%%".local, device.deviceName, device.batteryLevel)
+            )
+        }
     }
     
     static func hideDevice(_ name: String) {
-        for index in Devices.indices {
-            if Devices[index].deviceName == name {
-                Devices[index].isHidden = true
+        mutateDevices { devices in
+            for index in devices.indices where devices[index].deviceName == name {
+                devices[index].isHidden = true
             }
         }
     }
     
     static func unhideDevice(_ name: String) {
-        for index in Devices.indices {
-            if Devices[index].deviceName == name {
-                Devices[index].isHidden = false
+        mutateDevices { devices in
+            for index in devices.indices where devices[index].deviceName == name {
+                devices[index].isHidden = false
             }
         }
     }
     
     static func getBlackList() -> [Device] {
-        let blackList = (ud.object(forKey: "blackList") ?? []) as! [String]
+        let blackList = ud.stringArray(forKey: "blackList") ?? []
         let devices = getAll(noFilter: true)
         return devices.filter({ blackList.contains($0.deviceName) })
     }
     
     static func getAll(reverse: Bool = false, noFilter: Bool = false) -> [Device] {
         let thisMac = ud.string(forKey: "deviceName")
-        let disappearTime = (ud.object(forKey: "disappearTime") ?? 20) as! Int
-        let blackList = (ud.object(forKey: "blackList") ?? []) as! [String]
+        let disappearTime = (ud.object(forKey: "disappearTime") as? Int) ?? 20
+        let blackList = ud.stringArray(forKey: "blackList") ?? []
         let now = Double(Date().timeIntervalSince1970)
         // -1 is the "Never" sentinel from the Remove Offline Device picker in Settings -
         // skip the time filter entirely rather than multiplying it into the comparison
@@ -337,7 +352,7 @@ class AirBatteryModel {
         if ibStatus.hasBattery { devices.insert(ib2ab(ibStatus), at: 0) }
         do {
             let jsonData = try JSONEncoder().encode(devices)
-            try jsonData.write(to: getJsonURL())
+            try jsonData.write(to: getJsonURL(), options: .atomic)
         } catch {
             print("Write JSON error：\(error)")
         }
@@ -355,7 +370,7 @@ class AirBatteryModel {
     }
     
     static func ncGetAll(url: URL, fromWidget: Bool = false) -> [Device] {
-        let disappearTime = (ud.object(forKey: "disappearTime") ?? 20) as! Int
+        let disappearTime = (ud.object(forKey: "disappearTime") as? Int) ?? 20
         let devices = readData(url: url)
         let now = Double(Date().timeIntervalSince1970)
         var localDevices = getAll().map({ $0.deviceName })
