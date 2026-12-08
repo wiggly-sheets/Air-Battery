@@ -148,8 +148,8 @@ Requirements: Xcode 27 or later and the macOS 27 SDK for release builds.
 make build                          # Debug app in Xcode's DerivedData
 make test                           # changelog check
 make app                            # arm64 and x86_64 Release bundles
-make release-artifacts VERSION=1.6.8 # both disk images and checksums.txt
-make verify VERSION=1.6.8           # version, architecture, bundles, signature
+make release-artifacts VERSION=1.6.9 # both disk images and checksums.txt
+make verify VERSION=1.6.9           # version, architecture, bundles, signature
 make release VERSION=1.6.9          # bump, test, build, verify, commit, tag
 make install                        # host-architecture app into ~/Applications
 ```
