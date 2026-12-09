@@ -53,7 +53,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     @AppStorage("ncGroupID") var ncGroupID = ""
     @AppStorage("nearCast") var nearCast = false
     @AppStorage("launchAtLogin") var launchAtLogin = false
-    @AppStorage("intBattOnStatusBar") var intBattOnStatusBar = true
+    @AppStorage("macBatteryPinned") var macBatteryPinned = true
     @AppStorage("batteryPercent") var batteryPercent = "outside"
     @AppStorage("alertSound") var alertSound = true
     @AppStorage("readBTHID") var readBTHID = true
@@ -176,7 +176,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                 "machineType": "mac",
                 "deviceName": "Mac",
                 "launchAtLogin": false,
-                "intBattOnStatusBar": true,
+                "macBatteryPinned": true,
                 "deviceOnWidget": "",
                 "updateInterval": 1,
                 "widgetInterval": 0,
@@ -188,6 +188,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             ]
         )
         
+        // Migrate old Dynamic Battery Icon toggle: OFF meant simple icon = unpinned Mac.
+        if let oldDynamic = ud.object(forKey: "intBattOnStatusBar") as? Bool {
+            ud.set(oldDynamic, forKey: "macBatteryPinned")
+            ud.removeObject(forKey: "intBattOnStatusBar")
+        }
         updateDelay = updateInterval
         // Use the cached machine type for the first render and refresh it off the main
         // thread. system_profiler can take seconds, and blocking launch here delayed the
@@ -303,7 +308,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             let ib = getPowerState()
             let iconView = NSHostingView(rootView: mainBatteryView())
             var initialWidth: CGFloat = 36
-            if ib.hasBattery && intBattOnStatusBar {
+            if ib.hasBattery && macBatteryPinned {
                 initialWidth = 42
                 let logoPosition = ud.string(forKey: "menuBarLogoPosition") ?? "left"
                 let labelStyle = ud.string(forKey: "menuBarLabelStyle") ?? "icon"

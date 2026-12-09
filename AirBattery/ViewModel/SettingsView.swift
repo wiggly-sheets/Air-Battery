@@ -389,7 +389,6 @@ struct DisplayView: View {
     @AppStorage("carouselMode") var carouselMode = true
     @AppStorage("colorfulBattery") var colorfulBattery = false
     @AppStorage("iosBatteryStyle") var iosBatteryStyle = false
-    @AppStorage("intBattOnStatusBar") var intBattOnStatusBar = true
     @AppStorage("batteryPercent") var batteryPercent = "outside"
     @AppStorage("batteryTimeLeft") var batteryTimeLeft = false
     @AppStorage("batteryTimeToFull") var batteryTimeToFull = false
@@ -412,40 +411,35 @@ struct DisplayView: View {
     var body: some View {
         SForm {
             SGroupBox(label: "Menu Bar") {
-                SToggle("Dynamic Battery Icon", isOn: $intBattOnStatusBar)
-                Divider().opacity(0.5)
                 SToggle("Colorful Battery Icon", isOn: $colorfulBattery)
-                    .disabled(!intBattOnStatusBar)
                 Divider().opacity(0.5)
                 SPicker("Battery Icon Style", selection: $iosBatteryStyle) {
                     Text("macOS").tag(false)
                     Text("iOS").tag(true)
-                }.disabled(!intBattOnStatusBar)
+                }
                 Divider().opacity(0.5)
                 SPicker("Show Percentage", selection: $batteryPercent) {
                     Text("Hidden").tag("hide")
                     Text("Inside").tag("inside")
                     Text("Outside").tag("outside")
                     Text("Percentage Only").tag("only")
-                }.disabled(!intBattOnStatusBar)
+                }
                 Divider().opacity(0.5)
                 SToggle("Show Time Remaining", isOn: $batteryTimeLeft, tips: "Show the estimated time left on battery when your Mac is running on battery power.")
-                    .disabled(!intBattOnStatusBar)
                 Divider().opacity(0.5)
                 SToggle("Show Time to Full", isOn: $batteryTimeToFull, tips: "Show the estimated time until fully charged when your Mac is plugged in.")
-                    .disabled(!intBattOnStatusBar)
                 Divider().opacity(0.5)
                 SPicker("Time Position", selection: $batteryTimePosition) {
                     Text("Left").tag("left")
                     Text("Right").tag("right")
                     Text("Top").tag("top")
                     Text("Bottom").tag("bottom")
-                }.disabled(!intBattOnStatusBar || (!batteryTimeLeft && !batteryTimeToFull))
+                }.disabled(!batteryTimeLeft && !batteryTimeToFull)
                 Divider().opacity(0.5)
                 SPicker("Time Format", selection: $batteryTimeFormat) {
                     Text("2h15m").tag("compact")
                     Text("2 hours 15 minutes").tag("long")
-                }.disabled(!intBattOnStatusBar || (!batteryTimeLeft && !batteryTimeToFull))
+                }.disabled(!batteryTimeLeft && !batteryTimeToFull)
                 Divider().opacity(0.5)
                 // "Never" was tagged UInt32.max while disappearTime itself is a plain Int -
                 // SwiftUI's Picker compares tag values as type-erased AnyHashable, so a UInt32
@@ -470,7 +464,7 @@ struct DisplayView: View {
                     if !levelList.contains(hideLevel) && hideLevel != 100 {
                         Text("\(hideLevel)%").tag(hideLevel)
                     }
-                }.disabled(!intBattOnStatusBar || batteryPercent == "hide" || batteryPercent == "only")
+                }.disabled(batteryPercent == "hide" || batteryPercent == "only")
             }
             SGroupBox(label: "Menu Bar Label") {
                 SToggle("Show MacBook Label", isOn: $showMacBookLogo, tips: "Show the MacBook's icon or name in the main menu bar battery. Pinned devices use the same label style.")

@@ -208,7 +208,7 @@ struct menuBarBatteryView: View {
 struct mainBatteryView: View {
     @State var item: iBattery = InternalBattery.status
     @Environment(\.colorScheme) var colorScheme
-    @AppStorage("intBattOnStatusBar") var intBattOnStatusBar = true
+    @AppStorage("macBatteryPinned") var macBatteryPinned = true
     @AppStorage("colorfulBattery") var colorfulBattery = false
     @AppStorage("iosBatteryStyle") var iosBatteryStyle = false
     @AppStorage("batteryPercent") var batteryPercent = "outside"
@@ -231,7 +231,7 @@ struct mainBatteryView: View {
     @State var factor = 0.0
 
     var showTime: Bool {
-        (item.acPowered ? batteryTimeToFull : batteryTimeLeft) && item.hasBattery && intBattOnStatusBar
+        (item.acPowered ? batteryTimeToFull : batteryTimeLeft) && item.hasBattery && macBatteryPinned
             && !item.timeLeft.isEmpty && item.timeLeft != "…" && item.timeLeft != "∞"
     }
 
@@ -263,7 +263,7 @@ struct mainBatteryView: View {
 
     @ViewBuilder
     var batteryContent: some View {
-        if item.hasBattery && intBattOnStatusBar {
+        if item.hasBattery && macBatteryPinned {
             menuBarBatteryView(item: ib2ab(item), showLabel: showMacBookLogo)
         } else {
             Image("bolt.square.fill")
@@ -278,7 +278,7 @@ struct mainBatteryView: View {
     }
 
     func targetWidth() -> Double {
-        if !(item.hasBattery && intBattOnStatusBar) { return 36 }
+        if !(item.hasBattery && macBatteryPinned) { return 36 }
         var width: Double = 42
         if batteryPercent == "outside" && !(item.batteryLevel > hideLevel) { width = 76 }
         if showMacBookLogo && labelStyle != "none" {
@@ -324,14 +324,14 @@ struct mainBatteryView: View {
             // the branch below only refreshes item when it already believes a battery exists.
             if !item.hasBattery, InternalBattery.status.hasBattery {
                 item = InternalBattery.status
-                if intBattOnStatusBar, statusBarItem.button?.frame.size.width != CGFloat(targetWidth()) {
+                if macBatteryPinned, statusBarItem.button?.frame.size.width != CGFloat(targetWidth()) {
                     setStatusBar(width: targetWidth())
                 }
             }
             if item.hasBattery {
                 InternalBattery.status = getPowerState()
                 let width = statusBarItem.button?.frame.size.width
-                if intBattOnStatusBar {
+                if macBatteryPinned {
                     if test_debug {
                         InternalBattery.status = iBattery(hasBattery: test_hasib, isCharging: !test_full, isCharged: false, acPowered: test_ac, timeLeft: "", batteryLevel: test_iblevel)
                     } else {

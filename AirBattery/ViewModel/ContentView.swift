@@ -312,6 +312,7 @@ struct popover: View {
     @AppStorage("showActionCopyID") var showActionCopyID = true
     @AppStorage("showActionMute") var showActionMute = true
     @AppStorage("showActionHide") var showActionHide = true
+    @AppStorage("macBatteryPinned") var macBatteryPinned = true
     
     @State private var allDevices = [Device]()
     @State private var hiddenDevices = AirBatteryModel.getBlackList()
@@ -576,7 +577,7 @@ struct popover: View {
                                                 .font(.system(size: 10))
                                                 .foregroundColor(.blackWhite)
                                         }
-                                        if pinnedList.contains(allDevices[index].deviceName) {
+                                        if pinnedList.contains(allDevices[index].deviceName) || (allDevices[index].deviceID == "@MacInternalBattery" && macBatteryPinned) {
                                             Image(systemName: "pin.fill")
                                                 .font(.system(size: 10))
                                                 .foregroundColor(.blackWhite)
@@ -639,13 +640,17 @@ struct popover: View {
                                                     .onHover{ hovering in overAlertButton = hovering }
                                                 }
                                                 }
-                                                if showActionPin && allDevices[index].deviceID != "@MacInternalBattery" {
-                                                    if !pinnedList.contains(allDevices[index].deviceName) {
+                                                if showActionPin {
+                                                    if !pinnedList.contains(allDevices[index].deviceName) && !(allDevices[index].deviceID == "@MacInternalBattery" && macBatteryPinned) {
                                                         Button(action: {
-                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                            pinnedList.append(allDevices[index].deviceName)
-                                                            ud.set(pinnedList, forKey: "pinnedList")
-                                                            refeshPinnedBar()
+                                                            if allDevices[index].deviceID == "@MacInternalBattery" {
+                                                                macBatteryPinned = true
+                                                            } else {
+                                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                                pinnedList.append(allDevices[index].deviceName)
+                                                                ud.set(pinnedList, forKey: "pinnedList")
+                                                                refeshPinnedBar()
+                                                            }
                                                         }, label: {
                                                             Image("pin.circle")
                                                                 .resizable().scaledToFit()
@@ -656,10 +661,14 @@ struct popover: View {
                                                         .onHover{ hovering in overPinButton = hovering }
                                                     } else {
                                                         Button(action: {
-                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                            pinnedList.removeAll(where:  { $0 == allDevices[index].deviceName })
-                                                            refeshPinnedBar(unpin: allDevices[index].deviceName)
-                                                            ud.set(pinnedList, forKey: "pinnedList")
+                                                            if allDevices[index].deviceID == "@MacInternalBattery" {
+                                                                macBatteryPinned = false
+                                                            } else {
+                                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                                pinnedList.removeAll(where:  { $0 == allDevices[index].deviceName })
+                                                                refeshPinnedBar(unpin: allDevices[index].deviceName)
+                                                                ud.set(pinnedList, forKey: "pinnedList")
+                                                            }
                                                         }, label: {
                                                             Image("pin.circle.fill")
                                                                 .resizable().scaledToFit()
