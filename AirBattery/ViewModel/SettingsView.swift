@@ -400,6 +400,12 @@ struct DisplayView: View {
     @AppStorage("menuBarLogoPosition") var menuBarLogoPosition = "left"
     @AppStorage("menuBarLabelStyle") var menuBarLabelStyle = "icon"
     @AppStorage("disappearTime") var disappearTime = 20
+    @AppStorage("showActionAlerts") var showActionAlerts = true
+    @AppStorage("showActionPin") var showActionPin = true
+    @AppStorage("showActionCopyName") var showActionCopyName = true
+    @AppStorage("showActionCopyID") var showActionCopyID = true
+    @AppStorage("showActionMute") var showActionMute = true
+    @AppStorage("showActionHide") var showActionHide = true
     @AppStorage("deviceSortOrder") var deviceSortOrder = "default"
     @State private var levelList = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]
     
@@ -481,6 +487,19 @@ struct DisplayView: View {
                     Text("Above").tag("above")
                     Text("Below").tag("below")
                 }.disabled(menuBarLabelStyle == "none")
+            }
+            SGroupBox(label: "Device Actions") {
+                SToggle("Show Alert Action", isOn: $showActionAlerts, tips: "Show the bell button that enables low-battery alerts for a device.")
+                Divider().opacity(0.5)
+                SToggle("Show Pin Action", isOn: $showActionPin, tips: "Show the pin button that adds a device to the menu bar.")
+                Divider().opacity(0.5)
+                SToggle("Show Copy Name Action", isOn: $showActionCopyName, tips: "Show the button that copies a device's name.")
+                Divider().opacity(0.5)
+                SToggle("Show Copy Device ID Action", isOn: $showActionCopyID, tips: "Show the button that copies a device's identifier.")
+                Divider().opacity(0.5)
+                SToggle("Show Mute Action", isOn: $showActionMute, tips: "Show the speaker button that mutes low-battery alerts for a device.")
+                Divider().opacity(0.5)
+                SToggle("Show Hide Action", isOn: $showActionHide, tips: "Show the button that hides a device from the menu.")
             }
             SGroupBox(label: "Sorting") {
                 SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. Name and battery sorts keep a device's sub-devices (like an AirPods case and its earbuds) grouped together. Manual lets you drag every row independently; its order is kept when you switch to another sort and back.") {

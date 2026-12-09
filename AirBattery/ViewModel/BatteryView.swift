@@ -168,9 +168,15 @@ struct menuBarBatteryView: View {
             case "right":
                 HStack(alignment: .center, spacing: 2) { menuBatteryStyle(item: item); label(size: 17) }
             case "above":
-                VStack(spacing: 0) { label(size: 9); menuBatteryStyle(item: item) }
+                VStack(spacing: 1) {
+                    label(size: 9)
+                    menuBatteryStyle(item: item).fixedSize(horizontal: false, vertical: true)
+                }
             case "below":
-                VStack(spacing: 0) { menuBatteryStyle(item: item); label(size: 9) }
+                VStack(spacing: 1) {
+                    menuBatteryStyle(item: item).fixedSize(horizontal: false, vertical: true)
+                    label(size: 9)
+                }
             default:
                 HStack(alignment: .center, spacing: 2) { label(size: 17); menuBatteryStyle(item: item) }
             }

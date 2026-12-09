@@ -306,6 +306,12 @@ struct popover: View {
     var allDevice: [Device]
 
     @AppStorage("nearCast") var nearCast = false
+    @AppStorage("showActionAlerts") var showActionAlerts = true
+    @AppStorage("showActionPin") var showActionPin = true
+    @AppStorage("showActionCopyName") var showActionCopyName = true
+    @AppStorage("showActionCopyID") var showActionCopyID = true
+    @AppStorage("showActionMute") var showActionMute = true
+    @AppStorage("showActionHide") var showActionHide = true
     
     @State private var allDevices = [Device]()
     @State private var hiddenDevices = AirBatteryModel.getBlackList()
@@ -340,6 +346,10 @@ struct popover: View {
     @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     @State private var allNearcast = getFiles(withExtension: "json", in: ncFolder)
     @State private var draggingDeviceName: String?
+
+    private var hasVisibleActions: Bool {
+        showActionAlerts || showActionPin || showActionCopyName || showActionCopyID || showActionMute || showActionHide
+    }
     
     // Liquid Glass pass, continued: wraps the existing content (unchanged below, renamed to
     // bodyContent) in a proper rounded "glass card" shape with a thin light-catching border,
@@ -575,8 +585,9 @@ struct popover: View {
                                     }.padding(.horizontal, 7)
                                     Spacer()
                                     if allDevices[index].hasBattery {
-                                        if overStack == index {
-                                            HStack(spacing: 3) {
+                                        HStack(spacing: 10) {
+                                            if overStack == index && hasVisibleActions {
+                                                HStack(spacing: 3) {
                                                 // Fixes the hover-row time text (e.g. "Until Full: 02:24", "0 mins
                                                 // ago") getting crushed into a single-character-per-line column
                                                 // when it has to share the row with up to 6 action-button icons at
@@ -586,6 +597,7 @@ struct popover: View {
                                                 // shrink 6 icons further; it's still visible in the non-hovered
                                                 // row state below via the percentage/BatteryView.
                                                 Spacer().frame(width: 1)
+                                                if showActionAlerts {
                                                 if !alertList.map({$0.name}).contains(allDevices[index].deviceName) {
                                                     Button(action: {
                                                         let alert = btAlert(name: allDevices[index].deviceName,
@@ -626,7 +638,8 @@ struct popover: View {
                                                     .buttonStyle(PlainButtonStyle())
                                                     .onHover{ hovering in overAlertButton = hovering }
                                                 }
-                                                if allDevices[index].deviceID != "@MacInternalBattery" {
+                                                }
+                                                if showActionPin && allDevices[index].deviceID != "@MacInternalBattery" {
                                                     if !pinnedList.contains(allDevices[index].deviceName) {
                                                         Button(action: {
                                                             pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
@@ -659,6 +672,7 @@ struct popover: View {
                                                 }
                                                 // Minimum deployment target is macOS 14.0, so the createAlert/.runModal-based
                                                 // copy-confirmation path used below is always available now.
+                                                if showActionCopyName {
                                                 Button(action: {
                                                     copyToClipboard(allDevices[index].deviceName)
                                                     DispatchQueue.main.async {
@@ -674,6 +688,7 @@ struct popover: View {
                                                 })
                                                 .buttonStyle(PlainButtonStyle())
                                                 .onHover{ hovering in overCopyButton = hovering }
+                                                }
                                                 // Fixes issue #108 (feature request): copy the device's
                                                 // identifier. Note this is a real MAC address for classic
                                                 // Bluetooth HID devices (mice/keyboards read via logReader.sh),
@@ -681,6 +696,7 @@ struct popover: View {
                                                 // etc. - Apple hides the real BLE MAC from apps for privacy)
                                                 // and a UDID for iDevices, so it's labeled "Device ID" rather
                                                 // than universally "MAC Address" to stay accurate.
+                                                if showActionCopyID {
                                                 Button(action: {
                                                     copyToClipboard(allDevices[index].deviceID)
                                                     DispatchQueue.main.async {
@@ -697,6 +713,7 @@ struct popover: View {
                                                 .buttonStyle(PlainButtonStyle())
                                                 .help("Copy Device ID".local)
                                                 .onHover{ hovering in overIDButton = hovering }
+                                                }
 
                                                 // Fixes issue #135 (feature request): mute/unmute this device's
                                                 // low-battery alerts without hiding it entirely. Reuses the
@@ -705,7 +722,7 @@ struct popover: View {
                                                 // see the mutedDevices check added there) via a persisted
                                                 // "mutedDevices" list, matching the existing pinnedList/
                                                 // blackList pattern.
-                                                if allDevices[index].hasBattery {
+                                                if allDevices[index].hasBattery && showActionMute {
                                                     if !mutedDevices.contains(allDevices[index].deviceName) {
                                                         Button(action: {
                                                             mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
@@ -736,7 +753,7 @@ struct popover: View {
                                                         .onHover{ hovering in overMuteButton = hovering }
                                                     }
                                                 }
-                                                if allDevices[index].deviceID != "@MacInternalBattery" {
+                                                if showActionHide && allDevices[index].deviceID != "@MacInternalBattery" {
                                                     Button(action: {
                                                         hidden.append(index)
                                                         var blackList = ud.stringArray(forKey: "blackList") ?? []
@@ -756,7 +773,7 @@ struct popover: View {
                                                     .onHover{ hovering in overHideButton = hovering }
                                                 }
                                             }
-                                        } else {
+                                            }
                                             menuBatteryStyle(item: allDevices[index])
                                         }
                                     }
@@ -964,6 +981,14 @@ struct nearcastView: View {
     @State private var overPinButton = false
     @State private var alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
     @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+    @AppStorage("showActionAlerts") var showActionAlerts = true
+    @AppStorage("showActionPin") var showActionPin = true
+    @AppStorage("showActionCopyName") var showActionCopyName = true
+    @AppStorage("showActionCopyID") var showActionCopyID = true
+
+    private var hasVisibleActions: Bool {
+        showActionAlerts || showActionPin || showActionCopyName || showActionCopyID
+    }
     
     var body: some View {
         Spacer().frame(height: 8)
@@ -995,13 +1020,14 @@ struct nearcastView: View {
                                     .offset(y: 0.2)
                             }
                         }.padding(.horizontal, 7)
-                        if overStackNC == mainIndex && overStack == index {
-                            Spacer()
-                            HStack(spacing: 3) {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            if overStackNC == mainIndex && overStack == index && hasVisibleActions {
                                 Text("\(Int((Date().timeIntervalSince1970 - devices[index].lastUpdate) / 60))"+" mins ago".local)
                                     .font(.system(size: 11))
                                 if devices[index].hasBattery {
                                     Spacer().frame(width: 1)
+                                    if showActionAlerts {
                                     if !alertList.map({$0.name}).contains(devices[index].deviceName) {
                                         Button(action: {
                                             let alert = btAlert(name: devices[index].deviceName,
@@ -1042,6 +1068,8 @@ struct nearcastView: View {
                                         .buttonStyle(PlainButtonStyle())
                                         .onHover{ hovering in overAlertButton = hovering }
                                     }
+                                    }
+                                    if showActionPin {
                                     if !pinnedList.contains(devices[index].deviceName) {
                                         Button(action: {
                                             pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
@@ -1071,6 +1099,8 @@ struct nearcastView: View {
                                         .buttonStyle(PlainButtonStyle())
                                         .onHover{ hovering in overPinButton = hovering }
                                     }
+                                    }
+                                    if showActionCopyName {
                                     Button(action: {
                                         copyToClipboard(devices[index].deviceName)
                                         _ = createAlert(title: "Device Name Copied".local,
@@ -1084,6 +1114,8 @@ struct nearcastView: View {
                                     })
                                     .buttonStyle(PlainButtonStyle())
                                     .onHover{ hovering in overCopyButton = hovering }
+                                    }
+                                    if showActionCopyID {
                                     Button(action: {
                                         copyToClipboard(devices[index].deviceID)
                                         _ = createAlert(title: "Device ID Copied".local,
@@ -1098,12 +1130,12 @@ struct nearcastView: View {
                                     .buttonStyle(PlainButtonStyle())
                                     .help("Copy Device ID".local)
                                     .onHover{ hovering in overIDButton = hovering }
+                                    }
                                 }
                             }
-                        } else {
-                            Spacer()
                             if devices[index].hasBattery {
                                 menuBatteryStyle(item: devices[index])
+                                    .padding(.leading, 4)
                             }
                         }
                     }
