@@ -398,6 +398,7 @@ struct DisplayView: View {
     @AppStorage("hideLevel") var hideLevel = 90
     @AppStorage("showMacBookLogo") var showMacBookLogo = false
     @AppStorage("menuBarLogoPosition") var menuBarLogoPosition = "left"
+    @AppStorage("menuBarLabelStyle") var menuBarLabelStyle = "icon"
     @AppStorage("disappearTime") var disappearTime = 20
     @AppStorage("deviceSortOrder") var deviceSortOrder = "default"
     @State private var levelList = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]
@@ -465,15 +466,21 @@ struct DisplayView: View {
                     }
                 }.disabled(!intBattOnStatusBar || batteryPercent == "hide" || batteryPercent == "only")
             }
-            SGroupBox(label: "Menu Bar Logo") {
-                SToggle("Show MacBook Logo", isOn: $showMacBookLogo, tips: "Show the MacBook logo in the main menu bar battery. Pinned devices always show their own logo.")
+            SGroupBox(label: "Menu Bar Label") {
+                SToggle("Show MacBook Label", isOn: $showMacBookLogo, tips: "Show the MacBook's icon or name in the main menu bar battery. Pinned devices use the same label style.")
                 Divider().opacity(0.5)
-                SPicker("Logo Position", selection: $menuBarLogoPosition, tips: "Place the device logo above, below, left or right of the battery icon in the menu bar.") {
+                SPicker("Label Style", selection: $menuBarLabelStyle, tips: "Show a device icon, the device name, or no label. Long names truncate in the middle; hover the menu bar item for the full name. With no label, only the battery and percentage remain.") {
+                    Text("Icon").tag("icon")
+                    Text("Text").tag("text")
+                    Text("None").tag("none")
+                }
+                Divider().opacity(0.5)
+                SPicker("Label Position", selection: $menuBarLogoPosition, tips: "Place the device icon or name above, below, left or right of the battery icon in the menu bar.") {
                     Text("Left").tag("left")
                     Text("Right").tag("right")
                     Text("Above").tag("above")
                     Text("Below").tag("below")
-                }
+                }.disabled(menuBarLabelStyle == "none")
             }
             SGroupBox(label: "Sorting") {
                 SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. A device's own sub-devices (like an AirPods case and its earbuds) always stay grouped together. Manual lets you drag device rows in the menu to reorder them and their pinned menu bar icons.") {

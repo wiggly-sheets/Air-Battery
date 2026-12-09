@@ -306,8 +306,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             if ib.hasBattery && intBattOnStatusBar {
                 initialWidth = 42
                 let logoPosition = ud.string(forKey: "menuBarLogoPosition") ?? "left"
-                if ud.bool(forKey: "showMacBookLogo"), logoPosition == "left" || logoPosition == "right" {
-                    initialWidth += 19
+                let labelStyle = ud.string(forKey: "menuBarLabelStyle") ?? "icon"
+                if ud.bool(forKey: "showMacBookLogo"), labelStyle != "none" {
+                    if labelStyle == "text" {
+                        let name = ib2ab(ib).deviceName
+                        let labelWidth = menuBarLabelWidth(name, fontSize: logoPosition == "left" || logoPosition == "right" ? 11 : 9)
+                        if logoPosition == "left" || logoPosition == "right" {
+                            initialWidth += labelWidth + 2
+                        } else {
+                            initialWidth = max(initialWidth, labelWidth + 4)
+                        }
+                    } else if logoPosition == "left" || logoPosition == "right" {
+                        initialWidth += 19
+                    }
                 }
             }
             iconView.frame = NSRect(x: 0, y: 0, width: initialWidth, height: 21.5)
@@ -665,7 +676,7 @@ func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) 
     // ImageRenderer does not inherit the status bar's appearance, so pick it explicitly;
     // otherwise the percentage text renders black on a dark menu bar.
     let scheme: ColorScheme = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-    let content = menuBarBatteryView(item: device, showLogo: true)
+    let content = menuBarBatteryView(item: device, showLabel: true)
         .environment(\.colorScheme, scheme)
     let renderer = ImageRenderer(content: content)
     renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -674,6 +685,7 @@ func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) 
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleNone
         button.attributedTitle = NSAttributedString(string: "")
+        button.setAccessibilityLabel(device.deviceName)
         return
     }
     if let iconImage = NSImage(named: getDeviceIcon(device)) {

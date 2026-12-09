@@ -146,35 +146,56 @@ struct menuBatteryStyle: View {
     }
 }
 
+// A menu bar label has to leave room for the battery, time, and other status items. Cap
+// long names here and use the tooltip for the full value instead of letting one name push
+// the whole status item across the menu bar.
+let menuBarLabelMaxWidth: CGFloat = 112
+
+func menuBarLabelWidth(_ name: String, fontSize: CGFloat) -> CGFloat {
+    let measured = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: .medium)]).width
+    return min(menuBarLabelMaxWidth, ceil(measured))
+}
+
 struct menuBarBatteryView: View {
     var item: Device
-    var showLogo: Bool
+    var showLabel: Bool
     @AppStorage("menuBarLogoPosition") var logoPosition = "left"
+    @AppStorage("menuBarLabelStyle") var labelStyle = "icon"
 
     var body: some View {
-        if showLogo {
+        if showLabel && labelStyle != "none" {
             switch logoPosition {
             case "right":
-                HStack(alignment: .center, spacing: 2) { menuBatteryStyle(item: item); logo(size: 17) }
+                HStack(alignment: .center, spacing: 2) { menuBatteryStyle(item: item); label(size: 17) }
             case "above":
-                VStack(spacing: 0) { logo(size: 9); menuBatteryStyle(item: item) }
+                VStack(spacing: 0) { label(size: 9); menuBatteryStyle(item: item) }
             case "below":
-                VStack(spacing: 0) { menuBatteryStyle(item: item); logo(size: 9) }
+                VStack(spacing: 0) { menuBatteryStyle(item: item); label(size: 9) }
             default:
-                HStack(alignment: .center, spacing: 2) { logo(size: 17); menuBatteryStyle(item: item) }
+                HStack(alignment: .center, spacing: 2) { label(size: 17); menuBatteryStyle(item: item) }
             }
         } else {
             menuBatteryStyle(item: item)
         }
     }
 
-    func logo(size: CGFloat) -> some View {
-        Image(getDeviceIcon(item))
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .foregroundColor(.primary)
+    @ViewBuilder
+    func label(size: CGFloat) -> some View {
+        if labelStyle == "text" {
+            Text(item.deviceName)
+                .font(.system(size: size == 17 ? 11 : 9, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: menuBarLabelWidth(item.deviceName, fontSize: size == 17 ? 11 : 9))
+                .foregroundColor(.primary)
+        } else {
+            Image(getDeviceIcon(item))
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundColor(.primary)
+        }
     }
 }
 
@@ -193,6 +214,7 @@ struct mainBatteryView: View {
     @AppStorage("hideLevel") var hideLevel = 90
     @AppStorage("showMacBookLogo") var showMacBookLogo = false
     @AppStorage("menuBarLogoPosition") var logoPosition = "left"
+    @AppStorage("menuBarLabelStyle") var labelStyle = "icon"
 
     @AppStorage("test_debug") var test_debug = false
     @AppStorage("test_hasib") var test_hasib = false
@@ -236,7 +258,7 @@ struct mainBatteryView: View {
     @ViewBuilder
     var batteryContent: some View {
         if item.hasBattery && intBattOnStatusBar {
-            menuBarBatteryView(item: ib2ab(item), showLogo: showMacBookLogo)
+            menuBarBatteryView(item: ib2ab(item), showLabel: showMacBookLogo)
         } else {
             Image("bolt.square.fill")
                 .resizable()
@@ -245,11 +267,21 @@ struct mainBatteryView: View {
         }
     }
 
+    func labelWidth(_ size: CGFloat) -> Double {
+        menuBarLabelWidth(ib2ab(item).deviceName, fontSize: size)
+    }
+
     func targetWidth() -> Double {
         if !(item.hasBattery && intBattOnStatusBar) { return 36 }
         var width: Double = 42
         if batteryPercent == "outside" && !(item.batteryLevel > hideLevel) { width = 76 }
-        if showMacBookLogo && (logoPosition == "left" || logoPosition == "right") { width += 19 }
+        if showMacBookLogo && labelStyle != "none" {
+            if logoPosition == "left" || logoPosition == "right" {
+                width += labelStyle == "text" ? labelWidth(11) + 2 : 19
+            } else {
+                width = max(width, labelStyle == "text" ? labelWidth(9) + 4 : width)
+            }
+        }
         if showTime {
             let horizontal = batteryTimePosition == "left" || batteryTimePosition == "right"
             width = horizontal ? width + timeWidth(9) + 6 : max(width, timeWidth(8) + 4)
@@ -276,6 +308,10 @@ struct mainBatteryView: View {
         }
         .onReceive(dockTimer) { t in refeshPinnedBar() }
         .onReceive(mainTimer) { t in
+            // The composite image has no title of its own, so expose the full device name
+            // while the visible label may be truncated.
+            statusBarItem.button?.toolTip = ib2ab(item).deviceName
+            statusBarItem.button?.setAccessibilityLabel(ib2ab(item).deviceName)
             let previousColor = getPowerColor(ib2ab(item))
             // The first render can happen before the async machine-type lookup finishes,
             // leaving item.hasBattery false. Adopt the real status as soon as it appears;
