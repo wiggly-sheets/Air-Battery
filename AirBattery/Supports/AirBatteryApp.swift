@@ -302,11 +302,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             button.target = self
             let ib = getPowerState()
             let iconView = NSHostingView(rootView: mainBatteryView())
+            var initialWidth: CGFloat = 36
             if ib.hasBattery && intBattOnStatusBar {
-                iconView.frame = NSRect(x: 0, y: 0, width: 42, height: 21.5)
-            } else {
-                iconView.frame = NSRect(x: 0, y: 0, width: 36, height: 21.5)
+                initialWidth = 42
+                let logoPosition = ud.string(forKey: "menuBarLogoPosition") ?? "left"
+                if ud.bool(forKey: "showMacBookLogo"), logoPosition == "left" || logoPosition == "right" {
+                    initialWidth += 19
+                }
             }
+            iconView.frame = NSRect(x: 0, y: 0, width: initialWidth, height: 21.5)
             button.image = NSImage()
             button.addSubview(iconView)
             // Deferred to the next run loop tick - setting the button's own frame right after
@@ -473,7 +477,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             menuPopover.orderOut(nil)
             return
         }
-        guard let button = statusBarItem.button, let buttonWindow = button.window else { return }
+        let sourceButton = (sender as? NSStatusBarButton) ?? statusBarItem.button
+        guard let button = sourceButton, let buttonWindow = button.window else { return }
 
         var allDevices = AirBatteryModel.getAll()
         let ibStatus = InternalBattery.status
@@ -647,92 +652,88 @@ public extension UserDefaults {
     }
 }
 
-// Fixes issue #100 (feature request): an option to show a battery bar graphic instead of
-// a plain percentage number for pinned menu bar devices. Reuses BatteryView (BatteryView.
-// swift) - the same battery-outline-with-fill graphic already used throughout the popover -
-// rendered to an NSImage via SwiftUI's ImageRenderer (macOS 13+) and set as the pinned
-// item's attributedTitle via an NSTextAttachment, so the existing device-type icon stays on
-// the left and the bar takes the place of the "51%" text. Falls back to the existing text
-// behavior on macOS 12 and older (ImageRenderer isn't available) or if rendering fails for
-// any reason.
+// Pinned menu bar devices use the same renderer as the main menu bar battery. menuBarBatteryView
+// (BatteryView.swift) combines the device logo and battery in the configured position, rendered
+// to a single NSImage via SwiftUI's ImageRenderer and set as the button image. Falls back to
+// the plain text title only if rendering fails.
 // @MainActor: ImageRenderer (used below) is main-thread-only in newer SDKs, and this function
 // touches NSStatusBarButton UI directly, which was always supposed to be main-thread-only too -
 // this just makes that requirement explicit instead of implicit.
 @MainActor
 func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) {
     // ImageRenderer requires macOS 13+, always true now that the minimum deployment target is 14.0.
-    let pinnedBatteryBar = ud.bool(forKey: "pinnedBatteryBar")
-    if pinnedBatteryBar {
-        let renderer = ImageRenderer(content: BatteryView(item: device))
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        if let barImage = renderer.nsImage {
-            let attachment = NSTextAttachment()
-            attachment.image = barImage
-            attachment.bounds = CGRect(x: 0, y: -3, width: barImage.size.width, height: barImage.size.height)
-            button.attributedTitle = NSAttributedString(attachment: attachment)
-            return
-        }
+    // ImageRenderer does not inherit the status bar's appearance, so pick it explicitly;
+    // otherwise the percentage text renders black on a dark menu bar.
+    let scheme: ColorScheme = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+    let content = menuBarBatteryView(item: device, showLogo: true)
+        .environment(\.colorScheme, scheme)
+    let renderer = ImageRenderer(content: content)
+    renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    if let barImage = renderer.nsImage {
+        button.image = barImage
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        button.attributedTitle = NSAttributedString(string: "")
+        return
     }
+    if let iconImage = NSImage(named: getDeviceIcon(device)) {
+        let image = iconImage.resized(to: NSSize(width: 17, height: 17))
+        image.isTemplate = true
+        button.image = image
+    }
+    button.imagePosition = .imageLeft
+    button.imageScaling = .scaleProportionallyDown
     button.title = "\(device.batteryLevel)\(device.isCharging != 0  ? "⚡︎" : "%")"
 }
 
 @MainActor
 func refeshPinnedBar(unpin: String? = nil) {
     var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-    if pinnedList.isEmpty { return }
     if let unpin = unpin { pinnedList.removeAll(where: { $0 == unpin }) }
     var allDevices = AirBatteryModel.getAll()
     let ncFiles = getFiles(withExtension: "json", in: ncFolder)
     for ncFile in ncFiles { allDevices += AirBatteryModel.ncGetAll(url: ncFile) }
     let pinnedDevices = allDevices.filter({ pinnedList.contains($0.deviceName) })
-    let deviceNames = pinnedDevices.map({ $0.deviceName })
-    for device in pinnedDevices {
-        if let index = pinnedItems.firstIndex(where: { $0.button?.toolTip == device.deviceName }) {
-            if let button = pinnedItems[index].button {
-                // Fixes a reported bug: the pinned menu-bar item's icon was only ever set once,
-                // at the moment the status item was first created (in the "else" branch below).
-                // Every later refresh here only updated the battery percentage/bar via
-                // setPinnedButtonBatteryDisplay, never the icon itself. getDeviceIcon() can
-                // return the generic Bluetooth placeholder on first connect, before the real
-                // device type has resolved - the popover picks up the corrected icon
-                // immediately because it recomputes getDeviceIcon() on every render, but the
-                // pinned bar icon was stuck on whatever it was at creation time, so it could be
-                // left showing the Bluetooth symbol indefinitely. Refreshing the image here too
-                // keeps it in sync with the popover.
-                let icon = getDeviceIcon(device)
-                if button.image?.name() != icon, let iconImage = NSImage(named: icon) {
-                    let image = iconImage.resized(to: NSSize(width: 17, height: 17))
-                    image.isTemplate = true
-                    button.image = image
-                }
-                setPinnedButtonBatteryDisplay(button, device: device)
-            }
-        } else {
+    let manualOrder = ud.string(forKey: "deviceSortOrder") == "manual"
+    let currentNames = pinnedItems.compactMap({ $0.button?.toolTip })
+    let desiredNames: [String]
+    if manualOrder {
+        desiredNames = pinnedDevices.map({ $0.deviceName })
+    } else {
+        // Outside manual mode the pinned icons keep their pin order; sorting only affects
+        // the dropdown. Newly pinned devices go to the left, as they did before.
+        let pinnedNames = Set(pinnedDevices.map({ $0.deviceName }))
+        let kept = currentNames.filter({ pinnedNames.contains($0) })
+        desiredNames = Array(pinnedDevices.map({ $0.deviceName }).filter({ !kept.contains($0) }).reversed()) + kept
+    }
+    let desiredDevices = desiredNames.compactMap { name in pinnedDevices.first(where: { $0.deviceName == name }) }
+
+    if currentNames != desiredNames {
+        for item in pinnedItems { NSStatusBar.system.removeStatusItem(item) }
+        pinnedItems.removeAll()
+        // New status items appear left of existing ones, so create them right-to-left.
+        for device in desiredDevices.reversed() {
             let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            // Re: issue #182 - same fix as the main status item above: a stable autosaveName
-            // per pinned device gives the system (and Ice, etc.) a persistent identity to
-            // remember this item's position/visibility by, instead of it looking like a brand
-            // new anonymous item on every relaunch.
-            statusItem.autosaveName = "AirBatteryPinned.\(device.deviceName)"
+            // Re: issue #182 - a stable autosaveName gives the system (and Ice, etc.) a
+            // persistent identity for the item. Manual order relies on creation order instead:
+            // a remembered position would override it after relaunch.
+            if !manualOrder { statusItem.autosaveName = "AirBatteryPinned.\(device.deviceName)" }
             if let button = statusItem.button {
-                let icon = getDeviceIcon(device)
-                if let iconImage = NSImage(named: icon) {
-                    let image = iconImage.resized(to: NSSize(width: 17, height: 17))
-                    image.isTemplate = true
-                    button.image = image
-                }
                 setPinnedButtonBatteryDisplay(button, device: device)
                 button.toolTip = device.deviceName
+                button.target = NSApp.delegate as? AppDelegate
+                button.action = #selector(AppDelegate.togglePopover(_:))
             }
-            pinnedItems.append(statusItem)
+            pinnedItems.insert(statusItem, at: 0)
         }
+        return
     }
-    let expItems = pinnedItems.filter({ !pinnedList.contains($0.button?.toolTip ?? "") || !deviceNames.contains($0.button?.toolTip ?? "") })
-    let expNames = expItems.map({ $0.button?.toolTip ?? "" })
-    DispatchQueue.main.async { for e in expItems { NSStatusBar.system.removeStatusItem(e) } }
-    pinnedItems.removeAll{ expNames.contains($0.button?.toolTip ?? "") }
-}
 
+    for device in pinnedDevices {
+        guard let button = pinnedItems.first(where: { $0.button?.toolTip == device.deviceName })?.button else { continue }
+        setPinnedButtonBatteryDisplay(button, device: device)
+    }
+}
 @discardableResult
 func ensureLoginItem(enabled: Bool) -> Bool {
     // SMAppService requires macOS 13+, always true now that the minimum deployment target is

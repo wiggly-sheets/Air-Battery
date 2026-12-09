@@ -8,6 +8,7 @@ import AppKit
 import SwiftUI
 import WidgetKit
 import Combine
+import UniformTypeIdentifiers
 //import UserNotifications
 
 /*let test_data: [CGFloat] = [99,80,80,73,70,60,59,51,30,30,25,25,19,18,17,15,12,10,10,9] // Sample data
@@ -338,6 +339,7 @@ struct popover: View {
     @State private var alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
     @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     @State private var allNearcast = getFiles(withExtension: "json", in: ncFolder)
+    @State private var draggingDeviceName: String?
     
     // Liquid Glass pass, continued: wraps the existing content (unchanged below, renamed to
     // bodyContent) in a proper rounded "glass card" shape with a thin light-catching border,
@@ -755,11 +757,7 @@ struct popover: View {
                                                 }
                                             }
                                         } else {
-                                            Text("\(allDevices[index].batteryLevel)%")
-                                                .foregroundColor((allDevices[index].batteryLevel <= 10) ? Color.darkMyRed : .primary)
-                                                .font(.system(size: 11))
-                                            BatteryView(item: allDevices[index])
-                                                .scaleEffect(0.85)
+                                            menuBatteryStyle(item: allDevices[index])
                                         }
                                     }
                                 }
@@ -772,6 +770,7 @@ struct popover: View {
                                     overStackNC = -1
                                     if overStack != index { overStack = index }
                                 }
+                                .modifier(ManualDeviceReorder(name: allDevices[index].deviceName, devices: $allDevices, dragging: $draggingDeviceName))
                                 /*.contextMenu{
                                     if nearCast && ["Trackpad", "Keyboard", "Mouse", "MMouse"].contains(allDevices[index].deviceType) {
                                         Section(header: Text("Transmit to...").textCase(nil)) {
@@ -1104,11 +1103,7 @@ struct nearcastView: View {
                         } else {
                             Spacer()
                             if devices[index].hasBattery {
-                                Text("\(devices[index].batteryLevel)%")
-                                    .foregroundColor((devices[index].batteryLevel <= 10) ? Color.darkMyRed : .primary)
-                                    .font(.system(size: 11))
-                                BatteryView(item: devices[index])
-                                    .scaleEffect(0.85)
+                                menuBatteryStyle(item: devices[index])
                             }
                         }
                     }
@@ -1145,6 +1140,47 @@ struct nearcastView: View {
 
 }
 
+struct ManualDeviceReorder: ViewModifier {
+    let name: String
+    @Binding var devices: [Device]
+    @Binding var dragging: String?
+
+    func body(content: Content) -> some View {
+        if ud.string(forKey: "deviceSortOrder") == "manual" {
+            content
+                .onDrag {
+                    dragging = name
+                    return NSItemProvider(object: name as NSString)
+                }
+                .onDrop(of: [.text], delegate: ManualDeviceDrop(name: name, devices: $devices, dragging: $dragging))
+        } else {
+            content
+        }
+    }
+}
+
+struct ManualDeviceDrop: DropDelegate {
+    let name: String
+    @Binding var devices: [Device]
+    @Binding var dragging: String?
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != name,
+              let from = devices.firstIndex(where: { $0.deviceName == dragging }),
+              let to = devices.firstIndex(where: { $0.deviceName == name }) else { return }
+        devices.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        ud.set(devices.map(\.deviceName), forKey: "manualDeviceOrder")
+        refeshPinnedBar()
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+}
+
 func openAboutPanel() {
     NSApp.activate(ignoringOtherApps: true)
     NSApp.orderFrontStandardAboutPanel(nil)
@@ -1170,6 +1206,14 @@ func insertInternalBattery(into devices: [Device], entry: Device) -> [Device] {
     case "level_desc":
         let idx = list.firstIndex(where: { entry.batteryLevel > $0.batteryLevel }) ?? list.count
         list.insert(entry, at: idx)
+    case "manual":
+        let order = ud.stringArray(forKey: "manualDeviceOrder") ?? []
+        if let rank = order.firstIndex(of: entry.deviceName) {
+            let idx = list.firstIndex(where: { (order.firstIndex(of: $0.deviceName) ?? Int.max) > rank }) ?? list.count
+            list.insert(entry, at: idx)
+        } else {
+            list.insert(entry, at: 0)
+        }
     default:
         list.insert(entry, at: 0)
     }

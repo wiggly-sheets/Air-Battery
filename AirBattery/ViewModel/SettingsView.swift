@@ -396,8 +396,9 @@ struct DisplayView: View {
     @AppStorage("batteryTimePosition") var batteryTimePosition = "right"
     @AppStorage("batteryTimeFormat") var batteryTimeFormat = "compact"
     @AppStorage("hideLevel") var hideLevel = 90
+    @AppStorage("showMacBookLogo") var showMacBookLogo = false
+    @AppStorage("menuBarLogoPosition") var menuBarLogoPosition = "left"
     @AppStorage("disappearTime") var disappearTime = 20
-    @AppStorage("pinnedBatteryBar") var pinnedBatteryBar = false
     @AppStorage("deviceSortOrder") var deviceSortOrder = "default"
     @State private var levelList = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]
     
@@ -464,16 +465,23 @@ struct DisplayView: View {
                     }
                 }.disabled(!intBattOnStatusBar || batteryPercent == "hide" || batteryPercent == "only")
             }
-            SGroupBox(label: "Pinned Devices") {
-                SToggle("Show Battery Bar", isOn: $pinnedBatteryBar, tips: "Show a battery bar graphic instead of a percentage number for devices pinned to the menu bar.")
-                    .onChange(of: pinnedBatteryBar) { _, _ in refeshPinnedBar() }
+            SGroupBox(label: "Menu Bar Logo") {
+                SToggle("Show MacBook Logo", isOn: $showMacBookLogo, tips: "Show the MacBook logo in the main menu bar battery. Pinned devices always show their own logo.")
+                Divider().opacity(0.5)
+                SPicker("Logo Position", selection: $menuBarLogoPosition, tips: "Place the device logo above, below, left or right of the battery icon in the menu bar.") {
+                    Text("Left").tag("left")
+                    Text("Right").tag("right")
+                    Text("Above").tag("above")
+                    Text("Below").tag("below")
+                }
             }
             SGroupBox(label: "Sorting") {
-                SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. A device's own sub-devices (like an AirPods case and its earbuds) always stay grouped together.") {
+                SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. A device's own sub-devices (like an AirPods case and its earbuds) always stay grouped together. Manual lets you drag device rows in the menu to reorder them and their pinned menu bar icons.") {
                     Text("Default").tag("default")
                     Text("Name (A-Z)").tag("name")
                     Text("Battery Level (Low to High)").tag("level_asc")
                     Text("Battery Level (High to Low)").tag("level_desc")
+                    Text("Manual").tag("manual")
                 }
             }
             SGroupBox(label: "Dock") {

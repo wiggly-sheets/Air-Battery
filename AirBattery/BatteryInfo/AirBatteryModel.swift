@@ -275,6 +275,13 @@ class AirBatteryModel {
                 groups.sort { ($0.first?.batteryLevel ?? 0) < ($1.first?.batteryLevel ?? 0) }
             case "level_desc":
                 groups.sort { ($0.first?.batteryLevel ?? 0) > ($1.first?.batteryLevel ?? 0) }
+            case "manual":
+                let order = ud.stringArray(forKey: "manualDeviceOrder") ?? []
+                groups = groups.enumerated().sorted { lhs, rhs in
+                    let l = order.firstIndex(of: lhs.element.first?.deviceName ?? "") ?? Int.max
+                    let r = order.firstIndex(of: rhs.element.first?.deviceName ?? "") ?? Int.max
+                    return l == r ? lhs.offset < rhs.offset : l < r
+                }.map { $0.element }
             default: break
             }
             newList = groups.flatMap { $0 }
@@ -377,6 +384,14 @@ class AirBatteryModel {
         if fromWidget { localDevices = readData().map({ $0.deviceName }) }
         var list = devices.filter{disappearTime == -1 || (now - $0.lastUpdate < Double(disappearTime * 60))}.filter({!localDevices.contains($0.deviceName)})
         if let first = devices.first { if !list.contains(first) && list.count != 0 { list.insert(first, at: 0) }}
+        if ud.string(forKey: "deviceSortOrder") == "manual" {
+            let order = ud.stringArray(forKey: "manualDeviceOrder") ?? []
+            list = list.enumerated().sorted { lhs, rhs in
+                let l = order.firstIndex(of: lhs.element.deviceName) ?? Int.max
+                let r = order.firstIndex(of: rhs.element.deviceName) ?? Int.max
+                return l == r ? lhs.offset < rhs.offset : l < r
+            }.map { $0.element }
+        }
         if let first = list.first { if list.count == 1 && !first.hasBattery { return [] }}
         return list
     }
