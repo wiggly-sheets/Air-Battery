@@ -236,13 +236,21 @@ class AirBatteryModel {
         }
         for dd in list.filter({ !newList.contains($0) }) { newList.append(dd) }
         // Fixes issue #56 (feature request): a user-configurable sort order for the device
-        // list, applied as a final pass over the already-grouped list above. Groups newList
-        // into (top-level device, [its own sub-devices]) chunks first, then sorts only the
-        // chunks relative to each other - so a device's sub-devices (e.g. an AirPods Case,
-        // Left, and Right) always stay grouped together right after it no matter which sort
-        // order is chosen, instead of getting scattered by an alphabetical/level sort.
+        // list, applied as a final pass over the already-grouped list above. Name and battery
+        // sorts group newList into (top-level device, [its own sub-devices]) chunks first, then
+        // sort only the chunks relative to each other - so a device's sub-devices (e.g. an
+        // AirPods Case, Left, and Right) stay grouped together right after it instead of getting
+        // scattered. Manual sort deliberately skips that grouping so every row, including an
+        // AirPods case or earbud, can be moved independently and keep that position.
         let sortOrder = ud.string(forKey: "deviceSortOrder") ?? "default"
-        if sortOrder != "default" {
+        if sortOrder == "manual" {
+            let order = ud.stringArray(forKey: "manualDeviceOrder") ?? []
+            newList = newList.enumerated().sorted { lhs, rhs in
+                let l = order.firstIndex(of: lhs.element.deviceName) ?? Int.max
+                let r = order.firstIndex(of: rhs.element.deviceName) ?? Int.max
+                return l == r ? lhs.offset < rhs.offset : l < r
+            }.map { $0.element }
+        } else if sortOrder != "default" {
             let topLevelNames = Set(newList.map { $0.deviceName })
             var groups: [[Device]] = []
             // Fixes a reported bug: "Battery Level (Low to High)" left some devices stuck in
@@ -275,13 +283,6 @@ class AirBatteryModel {
                 groups.sort { ($0.first?.batteryLevel ?? 0) < ($1.first?.batteryLevel ?? 0) }
             case "level_desc":
                 groups.sort { ($0.first?.batteryLevel ?? 0) > ($1.first?.batteryLevel ?? 0) }
-            case "manual":
-                let order = ud.stringArray(forKey: "manualDeviceOrder") ?? []
-                groups = groups.enumerated().sorted { lhs, rhs in
-                    let l = order.firstIndex(of: lhs.element.first?.deviceName ?? "") ?? Int.max
-                    let r = order.firstIndex(of: rhs.element.first?.deviceName ?? "") ?? Int.max
-                    return l == r ? lhs.offset < rhs.offset : l < r
-                }.map { $0.element }
             default: break
             }
             newList = groups.flatMap { $0 }

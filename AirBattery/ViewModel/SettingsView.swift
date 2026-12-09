@@ -483,13 +483,14 @@ struct DisplayView: View {
                 }.disabled(menuBarLabelStyle == "none")
             }
             SGroupBox(label: "Sorting") {
-                SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. A device's own sub-devices (like an AirPods case and its earbuds) always stay grouped together. Manual lets you drag device rows in the menu to reorder them and their pinned menu bar icons.") {
+                SPicker("Sort Devices By", selection: $deviceSortOrder, tips: "Choose how devices are ordered in the list. Name and battery sorts keep a device's sub-devices (like an AirPods case and its earbuds) grouped together. Manual lets you drag every row independently; its order is kept when you switch to another sort and back.") {
                     Text("Default").tag("default")
                     Text("Name (A-Z)").tag("name")
                     Text("Battery Level (Low to High)").tag("level_asc")
                     Text("Battery Level (High to Low)").tag("level_desc")
                     Text("Manual").tag("manual")
                 }
+                .onChange(of: deviceSortOrder) { _, _ in refeshPinnedBar() }
             }
             SGroupBox(label: "Dock") {
                     SPicker("Appearance", selection: $appearance) {
