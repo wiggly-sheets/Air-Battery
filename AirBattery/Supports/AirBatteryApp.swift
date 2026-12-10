@@ -168,6 +168,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     }
     
     func applicationWillFinishLaunching(_ notification: Notification) {
+        SelfTest.runIfRequested()
         // default defaults (used if not set)
         ud.register(
             defaults: [
@@ -798,4 +799,76 @@ func ensureLoginItem(enabled: Bool) -> Bool {
 
 func registerDefaults() {
     UserDefaults.standard.register(defaults: ["LaunchAtLogin": false])
+}
+
+// In-app self-test for the parts unit tests cannot reach: real hardware reads and
+// AppKit/UserNotifications side effects. Run the app binary with --selftest. It never
+// touches user data (named pasteboard, temp file) and exits 0 or 1.
+enum SelfTest {
+    private struct Failure: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    static func runIfRequested() {
+        guard CommandLine.arguments.contains("--selftest") else { return }
+        setvbuf(stdout, nil, _IOLBF, 0)
+        var failures = 0
+
+        func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+            if !condition() { throw Failure(description: message) }
+        }
+        func check(_ name: String, _ body: () throws -> Void) {
+            do {
+                try body()
+                print("PASS \(name)")
+            } catch {
+                failures += 1
+                print("FAIL \(name): \(error)")
+            }
+        }
+
+        check("power source read") {
+            let status = InternalBattery.status
+            try expect((0...100).contains(status.batteryLevel), "battery level \(status.batteryLevel) is outside 0...100")
+        }
+
+        check("pasteboard round-trip") {
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.callieskye.AirBattery.selftest"))
+            pasteboard.clearContents()
+            let value = "selftest-\(UUID().uuidString)"
+            try expect(pasteboard.setString(value, forType: .string), "could not write to the pasteboard")
+            try expect(pasteboard.string(forType: .string) == value, "pasteboard read-back mismatch")
+            pasteboard.clearContents()
+        }
+
+        check("menu bar symbols exist") {
+            for symbol in ["bolt.square.fill", "pin.fill", "pin.circle.fill", "questionmark.circle.fill", "battery.100.bolt"] {
+                try expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "missing SF Symbol \(symbol)")
+            }
+        }
+
+        check("widget data path") {
+            let url = AirBatteryModel.getJsonURL()
+            try expect(url.isFileURL && url.lastPathComponent == "data.json", "unexpected widget data path \(url.path)")
+            try expect(url.path.contains(AirBatteryModel.key), "widget data path misses container \(AirBatteryModel.key)")
+        }
+
+        check("widget data round-trip in temp directory") {
+            let url = fd.temporaryDirectory.appendingPathComponent("airbattery-selftest-\(UUID().uuidString).json")
+            defer { try? fd.removeItem(at: url) }
+            let device = Device(deviceID: "selftest", deviceType: "Mac", deviceName: "Selftest", batteryLevel: 50, isCharging: 0, lastUpdate: 0)
+            try JSONEncoder().encode([device]).write(to: url)
+            let list = AirBatteryModel.readData(url: url)
+            try expect(list.count == 1 && list.first?.deviceName == "Selftest", "read back \(list.count) device(s)")
+        }
+
+        check("notification settings reachable") {
+            let semaphore = DispatchSemaphore(value: 0)
+            UNUserNotificationCenter.current().getNotificationSettings { _ in semaphore.signal() }
+            try expect(semaphore.wait(timeout: .now() + 5) == .success, "no reply within 5 s")
+        }
+
+        print(failures == 0 ? "SELFTEST PASSED" : "SELFTEST FAILED (\(failures) failure(s))")
+        exit(failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
+    }
 }

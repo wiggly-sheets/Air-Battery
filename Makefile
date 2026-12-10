@@ -69,7 +69,7 @@ else
 RELEASE_VERSION := $(strip $(RELEASE))
 endif
 
-.PHONY: help build test unit-test comptest verify app app-arm app-intel app-universal \
+.PHONY: help build test unit-test selftest comptest verify app app-arm app-intel app-universal \
 	dmg dmg-arm dmg-intel dmg-universal \
 	release-artifacts release-notes release install run clean
 
@@ -98,6 +98,7 @@ help:
 		'  release VERSION=x.y.z  Bump the changelog and VERSION, test, build, verify, commit and tag.' \
 		'  install              Build and copy the host architecture app into ~/Applications.' \
 		'  run                  Install and launch the app from ~/Applications.' \
+		'  selftest             Install and run the in-app self-test (quit AirBattery first).' \
 		'  clean                Remove the build output and the release directory.' \
 		'' \
 		'Notes' \
@@ -207,6 +208,9 @@ install: $(HOST_APP_TARGET)
 
 run: install
 	@open "$(INSTALL_PATH)"
+
+selftest: install
+	"$(INSTALL_PATH)/Contents/MacOS/AirBattery" --selftest
 
 clean:
 	rm -rf build $(RELEASE_DIR) $(DMG_STAGE) $(DMG_STAGE_ARM) $(DMG_STAGE_INTEL) \
