@@ -312,7 +312,6 @@ struct popover: View {
     @AppStorage("showActionCopyID") var showActionCopyID = true
     @AppStorage("showActionMute") var showActionMute = true
     @AppStorage("showActionHide") var showActionHide = true
-    @AppStorage("macBatteryPinned") var macBatteryPinned = true
     
     @State private var allDevices = [Device]()
     @State private var hiddenDevices = AirBatteryModel.getBlackList()
@@ -350,6 +349,15 @@ struct popover: View {
 
     private var hasVisibleActions: Bool {
         showActionAlerts || showActionPin || showActionCopyName || showActionCopyID || showActionMute || showActionHide
+    }
+
+    // Local Mac row only: this popover's allDevices is getAll() plus the local ib2ab()
+    // entry; peer Macs render in nearcastView, never here. Its pin lives under the
+    // "@MacInternalBattery" sentinel, not the Computer Name a same-named peer could match.
+    private func pinKey(for device: Device) -> String? {
+        // Sentinel-named non-local device: nil = unpinnable, never matches local Mac pin.
+        if device.deviceID == "@MacInternalBattery" { return "@MacInternalBattery" }
+        return device.deviceName == "@MacInternalBattery" ? nil : device.deviceName
     }
     
     // Liquid Glass pass, continued: wraps the existing content (unchanged below, renamed to
@@ -577,7 +585,7 @@ struct popover: View {
                                                 .font(.system(size: 10))
                                                 .foregroundColor(.blackWhite)
                                         }
-                                        if pinnedList.contains(allDevices[index].deviceName) || (allDevices[index].deviceID == "@MacInternalBattery" && macBatteryPinned) {
+                                        if let key = pinKey(for: allDevices[index]), pinnedList.contains(key) {
                                             Image(systemName: "pin.fill")
                                                 .font(.system(size: 10))
                                                 .foregroundColor(.blackWhite)
@@ -587,7 +595,7 @@ struct popover: View {
                                     Spacer()
                                     if allDevices[index].hasBattery {
                                         HStack(spacing: 10) {
-                                            if overStack == index && hasVisibleActions {
+                                            if overStack == index && (hasVisibleActions || allDevices[index].deviceID == "@MacInternalBattery") {
                                                 HStack(spacing: 3) {
                                                 // Fixes the hover-row time text (e.g. "Until Full: 02:24", "0 mins
                                                 // ago") getting crushed into a single-character-per-line column
@@ -640,17 +648,15 @@ struct popover: View {
                                                     .onHover{ hovering in overAlertButton = hovering }
                                                 }
                                                 }
-                                                if showActionPin {
-                                                    if !pinnedList.contains(allDevices[index].deviceName) && !(allDevices[index].deviceID == "@MacInternalBattery" && macBatteryPinned) {
+                                                // Mac row has no other pin UI, so its pin button must stay available even when
+                                                // the generic "Show Pin Action" setting is off.
+                                                if showActionPin || allDevices[index].deviceID == "@MacInternalBattery" {
+                                                    if let key = pinKey(for: allDevices[index]), !pinnedList.contains(key) {
                                                         Button(action: {
-                                                            if allDevices[index].deviceID == "@MacInternalBattery" {
-                                                                macBatteryPinned = true
-                                                            } else {
-                                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                                pinnedList.append(allDevices[index].deviceName)
-                                                                ud.set(pinnedList, forKey: "pinnedList")
-                                                                refeshPinnedBar()
-                                                            }
+                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                            pinnedList.append(key)
+                                                            ud.set(pinnedList, forKey: "pinnedList")
+                                                            refeshPinnedBar()
                                                         }, label: {
                                                             Image("pin.circle")
                                                                 .resizable().scaledToFit()
@@ -659,16 +665,12 @@ struct popover: View {
                                                         })
                                                         .buttonStyle(PlainButtonStyle())
                                                         .onHover{ hovering in overPinButton = hovering }
-                                                    } else {
+                                                    } else if let key = pinKey(for: allDevices[index]) {
                                                         Button(action: {
-                                                            if allDevices[index].deviceID == "@MacInternalBattery" {
-                                                                macBatteryPinned = false
-                                                            } else {
-                                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                                pinnedList.removeAll(where:  { $0 == allDevices[index].deviceName })
-                                                                refeshPinnedBar(unpin: allDevices[index].deviceName)
-                                                                ud.set(pinnedList, forKey: "pinnedList")
-                                                            }
+                                                            pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                            pinnedList.removeAll(where:  { $0 == key })
+                                                            refeshPinnedBar(unpin: key)
+                                                            ud.set(pinnedList, forKey: "pinnedList")
                                                         }, label: {
                                                             Image("pin.circle.fill")
                                                                 .resizable().scaledToFit()
@@ -797,78 +799,6 @@ struct popover: View {
                                     if overStack != index { overStack = index }
                                 }
                                 .modifier(ManualDeviceReorder(name: allDevices[index].deviceName, devices: $allDevices, dragging: $draggingDeviceName))
-                                /*.contextMenu{
-                                    if nearCast && ["Trackpad", "Keyboard", "Mouse", "MMouse"].contains(allDevices[index].deviceType) {
-                                        Section(header: Text("Transmit to...").textCase(nil)) {
-                                            Divider()
-                                            ForEach(netcastService.transceiver.availablePeers, id: \.self) { peer in
-                                                Button (action:{
-                                                    createNotification(title: "Transmitting".local,
-                                                                       message: String(format: "%@ -> %@".local, allDevices[index].deviceName, peer.name),
-                                                                       interval: 1)
-                                                    if fromDock {
-                                                        dockWindow.orderOut(nil)
-                                                    } else {
-                                                        menuPopover.performClose(nil)
-                                                    }
-                                                    DispatchQueue.global(qos: .background).async {
-                                                        let ret = BTTool.disconnect(mac: allDevices[index].deviceID)
-                                                        if ret {
-                                                            netcastService.transDevice(device: allDevices[index], to: peer.name)
-                                                        } else {
-                                                            createNotification(title: "Transmission Failed".local,
-                                                                               message: String(format: "Failed to disconnect %@!".local, allDevices[index].deviceName))
-                                                        }
-                                                    }
-                                                }, label:{ Text(peer.name)})
-                                            }
-                                            if netcastService.transceiver.availablePeers.isEmpty { Text("No Available Peers".local) }
-                                        }
-                                    }
-                                    if allDevices[index].deviceID != "@MacInternalBattery" {
-                                        if !pinnedList.contains(allDevices[index].deviceName) {
-                                            Button(action: {
-                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                pinnedList.append(allDevices[index].deviceName)
-                                                ud.set(pinnedList, forKey: "pinnedList")
-                                                refeshPinnedBar()
-                                            }) {
-                                                Label("Pin to Menu Bar", systemImage: "")
-                                            }
-                                        } else {
-                                            Button(action: {
-                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
-                                                pinnedList.removeAll { $0 == allDevices[index].deviceName }
-                                                ud.set(pinnedList, forKey: "pinnedList")
-                                                refeshPinnedBar()
-                                            }) {
-                                                Label("Unpin This Device", systemImage: "")
-                                            }
-                                        }
-                                        Divider()
-                                        Menu(content: {
-                                        }, label: {
-                                            Label("Transfer to...", systemImage: "")
-                                        })
-                                        Divider()
-                                        Button(action: {
-                                            copyToClipboard(allDevices[index].deviceName)
-                                            _ = createAlert(title: "Device Name Copied".local,
-                                                            message: String(format: "Device name: \"%@\" has been copied to the clipboard.".local, allDevices[index].deviceName),
-                                                            button1: "OK".local).runModal()
-                                        }) {
-                                            Label("Copy Device Name", systemImage: "")
-                                        }
-                                        Button(action: {
-                                            hidden.append(index)
-                                            var blackList = ud.stringArray(forKey: "blackList") ?? []
-                                            blackList.append(allDevices[index].deviceName)
-                                            ud.set(blackList, forKey: "blackList")
-                                        }) {
-                                            Label("Hide From List", systemImage: "")
-                                        }
-                                    }
-                                }*/
                             }
                             if index != allDevices.count-1 { Divider() }
                         }
@@ -1022,7 +952,7 @@ struct nearcastView: View {
                                     .font(.system(size: 10))
                                     .foregroundColor(.blackWhite)
                             }
-                            if pinnedList.contains(devices[index].deviceName) {
+                            if devices[index].deviceName != "@MacInternalBattery" && pinnedList.contains(devices[index].deviceName) {
                                 Image(systemName: "pin.fill")
                                     .font(.system(size: 10))
                                     .foregroundColor(.blackWhite)
@@ -1078,7 +1008,7 @@ struct nearcastView: View {
                                         .onHover{ hovering in overAlertButton = hovering }
                                     }
                                     }
-                                    if showActionPin {
+                                    if showActionPin && devices[index].deviceName != "@MacInternalBattery" {
                                     if !pinnedList.contains(devices[index].deviceName) {
                                         Button(action: {
                                             pinnedList = ud.stringArray(forKey: "pinnedList") ?? []

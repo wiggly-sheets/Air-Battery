@@ -50,7 +50,6 @@
 "Blocklist" = "遮蔽裝置";
 "AirBattery Settings" = "AirBattery 設定";
 "Hidden Device:" = "已隱藏的裝置:";
-"Dynamic Battery Icon" = "動態電池圖示";
 "Show Percentage" = "顯示百分比";
 "Hide percentage when above" = "高於此電量自動隱藏百分比";
 "Reverse Device List" = "顛倒裝置列表順序";

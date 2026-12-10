@@ -53,7 +53,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     @AppStorage("ncGroupID") var ncGroupID = ""
     @AppStorage("nearCast") var nearCast = false
     @AppStorage("launchAtLogin") var launchAtLogin = false
-    @AppStorage("macBatteryPinned") var macBatteryPinned = true
     @AppStorage("batteryPercent") var batteryPercent = "outside"
     @AppStorage("alertSound") var alertSound = true
     @AppStorage("readBTHID") var readBTHID = true
@@ -176,7 +175,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                 "machineType": "mac",
                 "deviceName": "Mac",
                 "launchAtLogin": false,
-                "macBatteryPinned": true,
                 "deviceOnWidget": "",
                 "updateInterval": 1,
                 "widgetInterval": 0,
@@ -188,17 +186,45 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             ]
         )
         
-        // Migrate old Dynamic Battery Icon toggle: OFF meant simple icon = unpinned Mac.
-        if let oldDynamic = ud.object(forKey: "intBattOnStatusBar") as? Bool {
-            ud.set(oldDynamic, forKey: "macBatteryPinned")
-            ud.removeObject(forKey: "intBattOnStatusBar")
-        }
         updateDelay = updateInterval
         // Use the cached machine type for the first render and refresh it off the main
         // thread. system_profiler can take seconds, and blocking launch here delayed the
         // menu bar. BatteryView re-reads the status once the real type is stored.
         machineType = ud.string(forKey: "machineType") ?? "mac"
         deviceName = getMacDeviceName()
+        // One-shot migration of the Mac's pin state from the retired toggles: the newer
+        // explicit macBatteryPinned wins over the old Dynamic Battery Icon toggle, and with
+        // neither key the Mac starts pinned. macPinSeeded keeps a later unpin from being undone.
+        // The Mac pin is stored as the "@MacInternalBattery" sentinel, not the Computer Name,
+        // so a same-named peer Mac can never match it in refeshPinnedBar().
+        if ud.object(forKey: "macPinSeeded") == nil {
+            let pinned: Bool
+            if ud.object(forKey: "macBatteryPinned") != nil {
+                pinned = ud.bool(forKey: "macBatteryPinned")
+            } else if ud.object(forKey: "intBattOnStatusBar") != nil {
+                pinned = ud.bool(forKey: "intBattOnStatusBar")
+            } else {
+                pinned = true
+            }
+            var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+            if pinned {
+                if !pinnedList.contains("@MacInternalBattery") { pinnedList.append("@MacInternalBattery") }
+            } else {
+                pinnedList.removeAll(where: { $0 == "@MacInternalBattery" })
+            }
+            ud.set(pinnedList, forKey: "pinnedList")
+            ud.set(true, forKey: "macPinSeeded")
+        }
+        // Scrub name-based dev-build residue from pinnedList before macPinnedName deletion below.
+        if let staleName = ud.string(forKey: "macPinnedName"), staleName != "@MacInternalBattery" {
+            var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+            let before = pinnedList.count
+            pinnedList.removeAll(where: { $0 == staleName })
+            if pinnedList.count != before { ud.set(pinnedList, forKey: "pinnedList") }
+        }
+        ud.removeObject(forKey: "macBatteryPinned")
+        ud.removeObject(forKey: "intBattOnStatusBar")
+        ud.removeObject(forKey: "macPinnedName")
         InternalBattery.status = getPowerState()
         DispatchQueue.global(qos: .utility).async {
             let type = getMacDeviceType()
@@ -308,7 +334,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             let ib = getPowerState()
             let iconView = NSHostingView(rootView: mainBatteryView())
             var initialWidth: CGFloat = 36
-            if ib.hasBattery && macBatteryPinned {
+            if ib.hasBattery && (ud.stringArray(forKey: "pinnedList") ?? []).contains("@MacInternalBattery") {
                 initialWidth = 42
                 let logoPosition = ud.string(forKey: "menuBarLogoPosition") ?? "left"
                 let labelStyle = ud.string(forKey: "menuBarLabelStyle") ?? "icon"
@@ -710,7 +736,8 @@ func refeshPinnedBar(unpin: String? = nil) {
     var allDevices = AirBatteryModel.getAll()
     let ncFiles = getFiles(withExtension: "json", in: ncFolder)
     for ncFile in ncFiles { allDevices += AirBatteryModel.ncGetAll(url: ncFile) }
-    let pinnedDevices = allDevices.filter({ pinnedList.contains($0.deviceName) })
+    // Exclude sentinel name so sentinel-named peer/BT device never matches local Mac pin.
+    let pinnedDevices = allDevices.filter({ $0.deviceName != "@MacInternalBattery" && pinnedList.contains($0.deviceName) })
     let manualOrder = ud.string(forKey: "deviceSortOrder") == "manual"
     let currentNames = pinnedItems.compactMap({ $0.button?.toolTip })
     let desiredNames: [String]
