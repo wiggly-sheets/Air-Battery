@@ -202,6 +202,54 @@ struct AirBatteryModelTests {
         }
     }
 
+    @Test("getBlackList returns devices whose name is in blackList")
+    func blackList() {
+        setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2")])
+        defer { setDevices([]) }
+        withDefaults(["blackList": ["A"], "disappearTime": 20, "deviceName": "Mac",
+                      "deviceSortOrder": "default", "whitelistMode": false]) {
+            #expect(AirBatteryModel.getBlackList().map { $0.deviceName } == ["A"])
+        }
+    }
+
+    @Test("getAll places this Mac's children first and groups children under their parent")
+    func getAllGrouping() {
+        let macChild = makeDevice(name: "MacChild", id: "1", parent: "MacBook")
+        let phone = makeDevice(name: "Phone", id: "2")
+        let watch = makeDevice(name: "Watch", id: "3", parent: "Phone")
+        let orphan = makeDevice(name: "Orphan", id: "4", parent: "Ghost")
+        setDevices([phone, macChild, watch, orphan])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "default",
+                      "whitelistMode": false, "deviceName": "MacBook"]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["MacChild", "Phone", "Watch", "Orphan"])
+        }
+    }
+
+    @Test("getAll reverse flips the stored order")
+    func getAllReverse() {
+        setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "default",
+                      "whitelistMode": false, "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.getAll(reverse: true).map { $0.deviceName } == ["B", "A"])
+        }
+    }
+
+    @Test("level sort keeps AirPods parts with their parent but sorts other children independently")
+    func getAllSortGrouping() {
+        setDevices([
+            makeDevice(name: "AirPods", id: "a", type: "ap_pod_all", level: 50),
+            makeDevice(name: "Right", id: "r", type: "ap_pod_right", level: 90, parent: "AirPods"),
+            makeDevice(name: "iPhone", id: "i", type: "iPhone", level: 80),
+            makeDevice(name: "Watch", id: "w", type: "Watch", level: 1, parent: "iPhone"),
+        ])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "level_asc",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["Watch", "AirPods", "Right", "iPhone"])
+        }
+    }
     @Test("baseDeviceName strips known AirPods suffixes", arguments: [
         ("AirPods Pro", "AirPods Pro"),
         ("AirPods Pro (Case)", "AirPods Pro"),
@@ -317,4 +365,47 @@ struct InternalBatteryTests {
         #expect(read.batteryLevel == 77)
         #expect(read.lowPower)
     }
-}
+
+    @Test("charge and health ratios need both values")
+    func chargeAndHealth() {
+        let battery = InternalBattery()
+        #expect(battery.charge == nil)
+        #expect(battery.health == nil)
+        battery.currentCapacity = 50
+        battery.maxCapacity = 200
+        battery.rawMaxCapacity = 4500
+        battery.designCapacity = 5000
+        #expect(battery.charge == 25)
+        #expect(battery.health == 90)
+        battery.maxCapacity = nil
+        #expect(battery.charge == nil)
+    }
+
+    @Test("timeLeft formats the remaining minutes", arguments: [
+        (nil, false, nil, nil, "…"),
+        (true, true, nil, nil, "∞"),
+        (true, false, 90, nil, "01:30"),
+        (false, false, nil, 5, "00:05"),
+        (true, false, 0, nil, "…"),
+        (false, false, nil, nil, "…"),
+    ])
+    func timeLeft(_ charging: Bool?, _ charged: Bool?, _ toFull: Int?, _ toEmpty: Int?, _ expected: String) {
+        let battery = InternalBattery()
+        battery.isCharging = charging
+        battery.isCharged = charged
+        battery.timeToFull = toFull
+        battery.timeToEmpty = toEmpty
+        #expect(battery.timeLeft == expected)
+    }
+
+    @Test("timeRemaining picks the charging or draining figure")
+    func timeRemaining() {
+        let battery = InternalBattery()
+        #expect(battery.timeRemaining == nil)
+        battery.isCharging = true
+        battery.timeToFull = 30
+        battery.timeToEmpty = 5
+        #expect(battery.timeRemaining == 30)
+        battery.isCharging = false
+        #expect(battery.timeRemaining == 5)
+    }}

@@ -400,6 +400,7 @@ func ib2ab(_ ib: iBattery) -> Device {
 }
 
 func sliceList(data: [Device], length: Int, count: Int) -> [Device] {
+    guard count > 0 else { return [] }
     let totalLength = length * count
     if totalLength <= data.count { return Array(data[totalLength-length..<totalLength]) }
     var list: [Device]

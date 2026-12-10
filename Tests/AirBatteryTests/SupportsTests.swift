@@ -141,7 +141,11 @@ struct PureHelperTests {
         ("2002", "Airpods"), ("200e", "Airpods Pro"), ("200a", "Airpods Max"),
         ("201f", "Airpods Max"), ("200f", "Airpods 2"), ("2013", "Airpods 3"),
         ("201b", "Airpods 4"), ("2019", "Airpods 4"), ("2014", "Airpods Pro 2"),
-        ("2024", "Airpods Pro 2"), ("2010", "Beats Flex"), ("2016", "Beats Studio Buds+"),
+        ("2024", "Airpods Pro 2"),
+        ("2003", "PowerBeats 3"), ("200d", "PowerBeats 4"), ("200b", "PowerBeats Pro"),
+        ("200c", "Beats Solo Pro"), ("2011", "Beats Studio Buds"), ("2010", "Beats Flex"),
+        ("2005", "BeatsX"), ("2006", "Beats Solo 3"), ("2009", "Beats Studio 3"),
+        ("2017", "Beats Studio Pro"), ("2012", "Beats Fit Pro"), ("2016", "Beats Studio Buds+"),
         ("9999", "Headphones"), ("201B", "Headphones"), ("", "Headphones"),
     ])
     func headphoneModel(_ id: String, _ expected: String) {
@@ -241,5 +245,150 @@ struct DeviceIconTests {
         #expect(icon("ap_case", model: "Beats Flex") == "beats.earphones")
         #expect(icon("ap_case", model: "unknown") == "airpodspro.case.fill")
         #expect(icon("ap_case", model: nil) == "airpodspro.case.fill")
+    }
+
+    @Test("AirPods earbud icons per side follow their model tables")
+    func airpodEarbudIcons() {
+        let models: [(String, String, String, String)] = [
+            // model, right, left, all
+            ("Airpods", "airpod.right", "airpod.left", "airpods"),
+            ("Airpods Pro", "airpodpro.right", "airpodpro.left", "airpodspro"),
+            ("Airpods Max", "airpodsmax", "airpodsmax", "airpodsmax"),
+            ("Airpods 2", "airpod.right", "airpod.left", "airpods"),
+            ("Airpods 3", "airpod3.right", "airpod3.left", "airpods3"),
+            ("Airpods 4", "airpod4.right", "airpod4.left", "airpods4"),
+            ("Airpods Pro 2", "airpodpro.right", "airpodpro.left", "airpodspro"),
+            ("PowerBeats 3", "beats.powerbeats3.right", "beats.powerbeats3.left", "beats.powerbeats3"),
+            ("PowerBeats 4", "beats.powerbeats4.right", "beats.powerbeats4.left", "beats.powerbeats4"),
+            ("PowerBeats Pro", "beats.powerbeatspro.right", "beats.powerbeatspro.left", "beats.powerbeatspro"),
+            ("Beats Solo Pro", "beats.headphones", "beats.headphones", "beats.headphones"),
+            ("Beats Studio Buds", "beats.studiobud.right", "beats.studiobud.left", "beats.studiobud"),
+            ("Beats Flex", "beats.earphones", "beats.earphones", "beats.earphones"),
+            ("BeatsX", "beats.earphones", "beats.earphones", "beats.earphones"),
+            ("Beats Solo 3", "beats.headphones", "beats.headphones", "beats.headphones"),
+            ("Beats Studio 3", "beats.headphones", "beats.headphones", "beats.headphones"),
+            ("Beats Studio Pro", "beats.headphones", "beats.headphones", "beats.headphones"),
+            ("Beats Fit Pro", "beats.fitpro.right", "beats.fitpro.left", "beats.fitpro"),
+            ("Beats Studio Buds+", "beats.studiobud.right", "beats.studiobud.left", "beats.studiobud"),
+        ]
+        for (model, right, left, all) in models {
+            #expect(icon("ap_pod_right", model: model) == right, "\(model) right")
+            #expect(icon("ap_pod_left", model: model) == left, "\(model) left")
+            #expect(icon("ap_pod_all", model: model) == all, "\(model) all")
+        }
+        let fallbacks = [("ap_pod_right", "airpodpro.right"),
+                         ("ap_pod_left", "airpodpro.left"),
+                         ("ap_pod_all", "airpodspro")]
+        for (type, fallback) in fallbacks {
+            #expect(icon(type, name: "AirPods Max 2", model: "Airpods") == "airpodsmax")
+            #expect(icon(type, model: "unknown") == fallback)
+            #expect(icon(type, model: nil) == fallback)
+        }
+    }
+}
+
+@Suite("Process runner")
+struct ProcessRunnerTests {
+    @Test("process returns trimmed stdout")
+    func output() {
+        #expect(process(path: "/bin/echo", arguments: ["hello"]) == "hello")
+        #expect(process(path: "/bin/echo", arguments: ["a", "b"]) == "a b")
+        #expect(process(path: "/bin/sh", arguments: ["-c", "echo x; echo y"]) == "x\ny")
+    }
+
+    @Test("process returns nil for empty output or a bad executable")
+    func emptyAndBadPath() {
+        #expect(process(path: "/usr/bin/true", arguments: []) == nil)
+        #expect(process(path: "/definitely/not/a/binary", arguments: []) == nil)
+    }
+
+    @Test("process stops a command at its timeout and keeps partial output")
+    func timeout() {
+        let start = Date()
+        let output = process(path: "/bin/sh", arguments: ["-c", "printf hi; sleep 5"], timeout: 1)
+        #expect(output == "hi")
+        #expect(Date().timeIntervalSince(start) < 4)
+    }
+}
+
+@Suite("Device list slicing")
+struct SliceListTests {
+    private func devices(_ count: Int) -> [Device] {
+        (0..<count).map {
+            Device(deviceID: String($0), deviceType: "general_bt", deviceName: "D\($0)",
+                   batteryLevel: $0, isCharging: 0, lastUpdate: 0)
+        }
+    }
+
+    @Test("sliceList returns full pages, pads the last one and drops pages past the end")
+    func pages() {
+        let five = devices(5)
+        #expect(sliceList(data: five, length: 2, count: 2).map { $0.deviceID } == ["2", "3"])
+        let padded = sliceList(data: five, length: 2, count: 3)
+        #expect(padded.count == 2)
+        #expect(padded[0].deviceID == "4")
+        #expect(padded[1].deviceID == "")
+        #expect(padded[1].deviceType == "blank")
+        #expect(!padded[1].hasBattery)
+        #expect(sliceList(data: five, length: 2, count: 4).isEmpty)
+        #expect(sliceList(data: five, length: 2, count: 0).isEmpty)
+        #expect(sliceList(data: [], length: 2, count: 0).isEmpty)
+    }
+}
+
+@Suite("Rounded corners shape")
+struct RoundedCornersShapeTests {
+    @Test("path covers the given rect")
+    func pathBounds() {
+        let rect = CGRect(x: 10, y: 20, width: 100, height: 40)
+        let path = RoundedCornersShape(radius: 8, corners: .allCorners).path(in: rect)
+        #expect(!path.isEmpty)
+        let bounds = path.boundingRect
+        #expect(abs(bounds.minX - rect.minX) < 0.001)
+        #expect(abs(bounds.minY - rect.minY) < 0.001)
+        #expect(abs(bounds.maxX - rect.maxX) < 0.001)
+        #expect(abs(bounds.maxY - rect.maxY) < 0.001)
+    }
+
+    @Test("a corner subset still draws a path")
+    func cornerSubset() {
+        let rect = CGRect(x: 0, y: 0, width: 50, height: 50)
+        #expect(!RoundedCornersShape(radius: 10, corners: [.topLeft, .bottomRight]).path(in: rect).isEmpty)
+    }
+}
+
+@Suite("Internal battery to device bridge")
+struct IB2ABTests {
+    @Test("ib2ab maps the internal battery onto the sentinel Mac device")
+    func mapping() {
+        let defaults = UserDefaults.standard
+        let keys = ["machineType", "deviceName"]
+        var saved: [String: Any] = [:]
+        for key in keys {
+            if let old = defaults.object(forKey: key) { saved[key] = old }
+            defaults.removeObject(forKey: key)
+        }
+        defer {
+            for key in keys { defaults.removeObject(forKey: key) }
+            for (key, value) in saved { defaults.set(value, forKey: key) }
+        }
+        defaults.set("macbookpro", forKey: "machineType")
+        defaults.set("TestMac", forKey: "deviceName")
+        var ib = iBattery(hasBattery: true, isCharging: true, isCharged: false,
+                          acPowered: true, timeLeft: "1:00", batteryLevel: 42)
+        ib.lowPower = true
+        let device = ib2ab(ib)
+        #expect(device.deviceID == "@MacInternalBattery")
+        #expect(device.deviceType == "macbookpro")
+        #expect(device.deviceName == "TestMac")
+        #expect(device.deviceModel == macID)
+        #expect(device.batteryLevel == 42)
+        #expect(device.isCharging == 1)
+        #expect(!device.isCharged)
+        #expect(device.acPowered)
+        #expect(device.lowPower)
+        #expect(device.hasBattery)
+        defaults.removeObject(forKey: "deviceName")
+        #expect(ib2ab(ib).deviceName == "Mac")
     }
 }
