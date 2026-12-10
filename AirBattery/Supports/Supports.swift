@@ -390,7 +390,7 @@ func getMonoNum(_ num: Int, count: Int = 3, bold: Bool = false) -> String {
     let chars = bold ? ["𝟬","𝟭","𝟮","𝟯","𝟰","𝟱","𝟲","𝟳","𝟴","𝟵"] : ["𝟢","𝟣","𝟤","𝟥","𝟦","𝟧","𝟨","𝟩","𝟪","𝟫"]
     var output: [String] = []
     for i in String(num) { if let n = Int(String(i)) { output.append(chars[n]) } }
-    return String(repeating: "  ", count: (count - output.count)) + output.joined()
+    return String(repeating: "  ", count: max(0, count - output.count)) + output.joined()
 }
 
 func ib2ab(_ ib: iBattery) -> Device {

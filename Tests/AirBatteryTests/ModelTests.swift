@@ -1,0 +1,320 @@
+import Foundation
+import Testing
+@testable import AirBatteryCore
+
+private func makeDevice(
+    name: String = "Device", id: String = "id", type: String = "general_bt",
+    level: Int = 50, charging: Int = 0, hidden: Bool = false,
+    parent: String = "", lastUpdate: Double = Date().timeIntervalSince1970
+) -> Device {
+    Device(deviceID: id, deviceType: type, deviceName: name, batteryLevel: level,
+           isCharging: charging, isHidden: hidden, parentName: parent, lastUpdate: lastUpdate)
+}
+
+@Suite("Device value type")
+struct DeviceTests {
+    @Test("defaults match the documented Device defaults")
+    func defaults() {
+        let device = makeDevice()
+        #expect(device.hasBattery)
+        #expect(!device.isCharged)
+        #expect(!device.isPaused)
+        #expect(!device.acPowered)
+        #expect(!device.isHidden)
+        #expect(!device.lowPower)
+        #expect(device.parentName == "")
+        #expect(device.realUpdate == 0.0)
+        #expect(device.deviceModel == nil)
+    }
+
+    @Test("Codable round-trip preserves every field")
+    func codable() throws {
+        var device = makeDevice(name: "AirPods", id: "aa", level: 15, charging: 1,
+                                hidden: true, parent: "Mac")
+        device.deviceModel = "Airpods Pro"
+        device.isCharged = true
+        device.isPaused = true
+        device.acPowered = true
+        device.lowPower = true
+        device.realUpdate = 12.5
+        let data = try JSONEncoder().encode(device)
+        #expect(try JSONDecoder().decode(Device.self, from: data) == device)
+    }
+
+    @Test("Hashable groups equal devices and separates different ones")
+    func hashable() {
+        let a = makeDevice(name: "A", level: 10, lastUpdate: 0)
+        let b = makeDevice(name: "A", level: 10, lastUpdate: 0)
+        let c = makeDevice(name: "A", level: 11, lastUpdate: 0)
+        #expect(a == b)
+        #expect(a.hashValue == b.hashValue)
+        #expect(a != c)
+        #expect(Set([a, b, c]).count == 2)
+    }
+
+    @Test("btdDevice Codable round-trip")
+    func btdCodable() throws {
+        let device = btdDevice(time: Date(timeIntervalSince1970: 1000), vid: "05ac",
+                               pid: "2002", type: "Airpods", mac: "aa-bb",
+                               name: "AirPods", level: 80)
+        let decoded = try JSONDecoder().decode(btdDevice.self, from: JSONEncoder().encode(device))
+        #expect(decoded == device)
+    }
+}
+
+@Suite("AirBatteryModel", .serialized)
+struct AirBatteryModelTests {
+    private var devices: [Device] { AirBatteryModel.Devices }
+
+    private func setDevices(_ list: [Device]) { AirBatteryModel.Devices = list }
+
+    private func withDefaults(_ values: [String: Any], removing keys: [String] = [], _ body: () -> Void) {
+        let defaults = UserDefaults.standard
+        let allKeys = Array(values.keys) + keys
+        var saved: [String: Any] = [:]
+        for key in allKeys {
+            if let old = defaults.object(forKey: key) { saved[key] = old }
+            defaults.removeObject(forKey: key)
+        }
+        for (key, value) in values { defaults.set(value, forKey: key) }
+        defer {
+            for key in allKeys { defaults.removeObject(forKey: key) }
+            for (key, value) in saved { defaults.set(value, forKey: key) }
+        }
+        body()
+    }
+
+    @Test("widget container key stays in sync with the widget bundle id")
+    func widgetKey() {
+        #expect(AirBatteryModel.key == "com.callieskye.AirBattery.widget")
+    }
+
+    @Test("updateDevice appends new names and replaces existing ones")
+    func updateDevice() {
+        setDevices([])
+        defer { setDevices([]) }
+        withDefaults(["lowBatteryAlert": false]) {
+            AirBatteryModel.updateDevice(makeDevice(name: "A", id: "1", level: 10))
+            AirBatteryModel.updateDevice(makeDevice(name: "A", id: "1", level: 80))
+            AirBatteryModel.updateDevice(makeDevice(name: "B", id: "2"))
+        }
+        #expect(devices.count == 2)
+        #expect(devices.first { $0.deviceName == "A" }?.batteryLevel == 80)
+        #expect(devices.contains { $0.deviceName == "B" })
+    }
+
+    @Test("hideDevice and unhideDevice only touch the named device")
+    func hideUnhide() {
+        setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2")])
+        defer { setDevices([]) }
+        AirBatteryModel.hideDevice("A")
+        #expect(devices.first { $0.deviceName == "A" }?.isHidden == true)
+        #expect(devices.first { $0.deviceName == "B" }?.isHidden == false)
+        AirBatteryModel.unhideDevice("A")
+        #expect(devices.first { $0.deviceName == "A" }?.isHidden == false)
+    }
+
+    @Test("getByName and getByID find devices")
+    func lookup() {
+        setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "whitelistMode": false]) {
+            #expect(AirBatteryModel.getByName("A")?.deviceID == "1")
+            #expect(AirBatteryModel.getByID("2")?.deviceName == "B")
+            #expect(AirBatteryModel.getByName("missing") == nil)
+            #expect(AirBatteryModel.getByID("missing") == nil)
+        }
+    }
+
+    @Test("getAll filters hidden and blacklisted devices unless noFilter")
+    func getAllFilters() {
+        setDevices([makeDevice(name: "Hidden", id: "1", hidden: true),
+                    makeDevice(name: "Blocked", id: "2"),
+                    makeDevice(name: "Visible", id: "3")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": ["Blocked"], "deviceName": "Mac",
+                      "deviceSortOrder": "default", "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["Visible"])
+            #expect(Set(AirBatteryModel.getAll(noFilter: true).map { $0.deviceName })
+                    == ["Hidden", "Blocked", "Visible"])
+        }
+    }
+
+    @Test("getAll honors disappearTime including the -1 sentinel")
+    func getAllDisappearTime() {
+        let old = Date().timeIntervalSince1970 - 3600
+        setDevices([makeDevice(name: "Old", id: "1", lastUpdate: old),
+                    makeDevice(name: "New", id: "2")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "default",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["New"])
+        }
+        withDefaults(["disappearTime": -1, "blackList": [String](), "deviceSortOrder": "default",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["Old", "New"])
+        }
+    }
+
+    @Test("getAll keeps only the most recently updated entry per name")
+    func getAllDedupes() {
+        let now = Date().timeIntervalSince1970
+        setDevices([makeDevice(name: "A", id: "old", level: 10, lastUpdate: now - 100),
+                    makeDevice(name: "A", id: "new", level: 90, lastUpdate: now),
+                    makeDevice(name: "B", id: "b")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "default",
+                      "whitelistMode": false]) {
+            let list = AirBatteryModel.getAll()
+            #expect(list.count == 2)
+            #expect(list.first { $0.deviceName == "A" }?.batteryLevel == 90)
+        }
+    }
+
+    @Test("getAll sorts by level and name")
+    func getAllSorts() {
+        setDevices([makeDevice(name: "Mid", id: "1", level: 50),
+                    makeDevice(name: "Low", id: "2", level: 10),
+                    makeDevice(name: "High", id: "3", level: 90)])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "level_asc",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.batteryLevel } == [10, 50, 90])
+        }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "level_desc",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.batteryLevel } == [90, 50, 10])
+        }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "name",
+                      "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["High", "Low", "Mid"])
+        }
+    }
+
+    @Test("getAll honors manual device order")
+    func getAllManualOrder() {
+        setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2"),
+                    makeDevice(name: "C", id: "3")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "blackList": [String](), "deviceSortOrder": "manual",
+                      "manualDeviceOrder": ["C", "A"], "whitelistMode": false]) {
+            #expect(AirBatteryModel.getAll().map { $0.deviceName } == ["C", "A", "B"])
+        }
+    }
+
+    @Test("baseDeviceName strips known AirPods suffixes", arguments: [
+        ("AirPods Pro", "AirPods Pro"),
+        ("AirPods Pro (Case)", "AirPods Pro"),
+        ("AirPods Pro 🄻🅁", "AirPods Pro"),
+        ("AirPods Pro 🄻", "AirPods Pro"),
+        ("AirPods Pro 🅁", "AirPods Pro"),
+    ])
+    func baseNames(_ input: String, _ expected: String) {
+        #expect(AirBatteryModel.baseDeviceName(input) == expected)
+    }
+
+    @Test("checkIfBlocked follows blacklist and whitelist modes")
+    func blocked() {
+        withDefaults(["whitelistMode": false, "blockedDevices": ["Foo"]]) {
+            #expect(AirBatteryModel.checkIfBlocked(name: "Foo"))
+            #expect(AirBatteryModel.checkIfBlocked(name: "Foo (Case)"))
+            #expect(!AirBatteryModel.checkIfBlocked(name: "Bar"))
+        }
+        withDefaults(["whitelistMode": true, "blockedDevices": ["Foo"]]) {
+            #expect(!AirBatteryModel.checkIfBlocked(name: "Foo"))
+            #expect(AirBatteryModel.checkIfBlocked(name: "Bar"))
+        }
+    }
+
+    @Test("readData decodes JSON and returns [] on bad input")
+    func readData() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let list = [makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2", level: 5)]
+        try JSONEncoder().encode(list).write(to: url)
+        #expect(AirBatteryModel.readData(url: url) == list)
+        try Data("not json".utf8).write(to: url)
+        #expect(AirBatteryModel.readData(url: url).isEmpty)
+        #expect(AirBatteryModel.readData(url: url.appendingPathExtension("missing")).isEmpty)
+    }
+
+    @Test("ncGetAll applies disappear time and manual order")
+    func ncGetAllFilters() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date().timeIntervalSince1970
+        let list = [makeDevice(name: "A", id: "1", lastUpdate: now),
+                    makeDevice(name: "Old", id: "2", lastUpdate: now - 3600),
+                    makeDevice(name: "C", id: "3", lastUpdate: now)]
+        try JSONEncoder().encode(list).write(to: url)
+        setDevices([])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "deviceSortOrder": "default", "manualDeviceOrder": [String](),
+                      "whitelistMode": false, "blackList": [String](), "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.ncGetAll(url: url).map { $0.deviceName } == ["A", "C"])
+        }
+        withDefaults(["disappearTime": -1, "deviceSortOrder": "manual", "manualDeviceOrder": ["C", "A"],
+                      "whitelistMode": false, "blackList": [String](), "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.ncGetAll(url: url).map { $0.deviceName } == ["C", "A", "Old"])
+        }
+    }
+
+    @Test("ncGetAll drops devices that are local to this Mac")
+    func ncGetAllLocalExclusion() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date().timeIntervalSince1970
+        let list = [makeDevice(name: "Old", id: "2", lastUpdate: now - 3600),
+                    makeDevice(name: "Local", id: "local", lastUpdate: now)]
+        try JSONEncoder().encode(list).write(to: url)
+        setDevices([makeDevice(name: "Local", id: "local")])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": -1, "deviceSortOrder": "default", "manualDeviceOrder": [String](),
+                      "whitelistMode": false, "blackList": [String](), "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.ncGetAll(url: url).map { $0.deviceName } == ["Old"])
+        }
+    }
+
+    @Test("ncGetAll keeps the first device and drops a lone battery-less device")
+    func ncGetAllEdges() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date().timeIntervalSince1970
+        let staleFirst = [makeDevice(name: "First", id: "1", lastUpdate: now - 3600),
+                          makeDevice(name: "Second", id: "2", lastUpdate: now)]
+        try JSONEncoder().encode(staleFirst).write(to: url)
+        setDevices([])
+        defer { setDevices([]) }
+        withDefaults(["disappearTime": 20, "deviceSortOrder": "default", "manualDeviceOrder": [String](),
+                      "whitelistMode": false, "blackList": [String](), "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.ncGetAll(url: url).map { $0.deviceName } == ["First", "Second"])
+        }
+        let loneNoBattery = [Device(hasBattery: false, deviceID: "x", deviceType: "blank",
+                                    deviceName: "Empty", batteryLevel: 0, isCharging: 0, lastUpdate: now)]
+        try JSONEncoder().encode(loneNoBattery).write(to: url)
+        withDefaults(["disappearTime": 20, "deviceSortOrder": "default", "manualDeviceOrder": [String](),
+                      "whitelistMode": false, "blackList": [String](), "deviceName": "Mac"]) {
+            #expect(AirBatteryModel.ncGetAll(url: url).isEmpty)
+        }
+    }
+}
+
+@Suite("InternalBattery", .serialized)
+struct InternalBatteryTests {
+    @Test("status round-trips through the lock")
+    func statusRoundTrip() {
+        let original = InternalBattery.status
+        defer { InternalBattery.status = original }
+        InternalBattery.status = iBattery(hasBattery: true, isCharging: true, isCharged: false,
+                                         acPowered: true, timeLeft: "1:00", batteryLevel: 77,
+                                         lowPower: true)
+        let read = InternalBattery.status
+        #expect(read.hasBattery)
+        #expect(read.isCharging)
+        #expect(!read.isCharged)
+        #expect(read.acPowered)
+        #expect(read.timeLeft == "1:00")
+        #expect(read.batteryLevel == 77)
+        #expect(read.lowPower)
+    }
+}

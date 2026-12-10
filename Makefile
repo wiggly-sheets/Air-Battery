@@ -69,7 +69,7 @@ else
 RELEASE_VERSION := $(strip $(RELEASE))
 endif
 
-.PHONY: help build test comptest verify app app-arm app-intel app-universal \
+.PHONY: help build test unit-test comptest verify app app-arm app-intel app-universal \
 	dmg dmg-arm dmg-intel dmg-universal \
 	release-artifacts release-notes release install run clean
 
@@ -81,7 +81,8 @@ help:
 		'' \
 		'  help                 List every target (default).' \
 		'  build                Build the Debug app.' \
-		'  test                 Run the changelog check.' \
+		'  test                 Run the unit tests and the changelog check.' \
+		'  unit-test            Run the Swift Testing unit suite.' \
 		'  comptest             Rebuild the bundled comptest helper.' \
 		'  verify               Check both built apps: version, architecture, embedded bundles, signature.' \
 		'  app                  Build the arm64 and x86_64 Release app bundles.' \
@@ -112,8 +113,11 @@ build:
 	xcodebuild -project AirBattery.xcodeproj -scheme AirBattery -configuration Debug \
 		-destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
 
-test:
+test: unit-test
 	./scripts/changelog.sh check
+
+unit-test:
+	swift test
 
 # Manual target. The app build copies the committed binary as-is, so run this
 # after editing comptest.c and commit the rebuilt bin/comptest. Headers come
