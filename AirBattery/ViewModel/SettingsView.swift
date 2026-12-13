@@ -53,14 +53,14 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             List(selection: $selectedItem) {
-                Label("General", image: "gear").tag("General")
-                Label("Menu Bar & Dock", image: "dock").tag("Display")
-                Label("Nearbility", image: "nearbility").tag("Nearbility")
-                Label("Nearcast", image: "nearcast").tag("Nearcast")
-                Label("Widget", image: "widget").tag("Widget")
-                Label("Blocklist", image: "blacklist").tag("Blocklist")
+                Label("General", systemImage: "gearshape").tag("General")
+                Label("Menu Bar & Dock", systemImage: "menubar.rectangle").tag("Display")
+                Label("Nearbility", systemImage: "dot.radiowaves.left.and.right").tag("Nearbility")
+                Label("Nearcast", systemImage: "antenna.radiowaves.left.and.right").tag("Nearcast")
+                Label("Widget", systemImage: "rectangle.grid.2x2").tag("Widget")
+                Label("Blocklist", systemImage: "eye.slash").tag("Blocklist")
                 if showDebug {
-                    Label("Debug", image: "debug").tag("Debug")
+                    Label("Debug", systemImage: "hammer").tag("Debug")
                 }
             }
             .listStyle(.sidebar)
@@ -85,7 +85,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 600, height: 440)
+        .frame(minWidth: 600, minHeight: 440)
     }
 }
 
@@ -328,20 +328,19 @@ struct NearcastView: View {
                     }, label: {
                         if ncGroupID != "" {
                             Image(systemName: "arrow.clockwise.circle")
-                                .font(.system(size: 15, weight: .light))
+                                .font(.system(size: 15))
                         } else {
                             Image(systemName: "plus.circle")
-                                .font(.system(size: 15, weight: .light))
+                                .font(.system(size: 15))
                         }
                     })
                     .buttonStyle(.plain)
+                    .help((ncGroupID != "" ? "Regenerate Group ID" : "Generate Group ID").local)
+                    .accessibilityLabel((ncGroupID != "" ? "Regenerate Group ID" : "Generate Group ID").local)
                     .disabled(nearCast)
                     Button(action: {
                         if ncGroupID != "" && isGroudIDValid(id: ncGroupID) {
                             copyToClipboard(ncGroupID)
-                            _ = createAlert(title: "Group ID Copied".local,
-                                            message: String(format: "Group ID has been copied to the clipboard.".local, ncGroupID),
-                                            button1: "OK".local).runModal()
                         } else {
                             DispatchQueue.main.async { ncGroupID = "" }
                             _ = createAlert(
@@ -351,10 +350,12 @@ struct NearcastView: View {
                             ).runModal()
                         }
                     }, label: {
-                        Image("list.clipboard.fill.circle")
+                        Image(systemName: "doc.on.clipboard.fill")
                             .resizable().scaledToFit()
                             .frame(width: 15, height: 15)
                     }).buttonStyle(.plain)
+                    .help("Copy Group ID".local)
+                    .accessibilityLabel("Copy Group ID".local)
                 }.frame(height: 16)
                 Divider().opacity(0.5)
                 VStack(spacing: 2) {
@@ -510,7 +511,7 @@ struct DisplayView: View {
                         Text("Automatic").tag("auto")
                         Text("Light").tag("false")
                         Text("Dark").tag("true")
-                    }.pickerStyle(.segmented)
+                    }
                     Divider().opacity(0.5)
                     SPicker("Built-in Battery Style", selection: $showThisMac, tips: "Show or hide this Mac's built-in battery in the Dock icon") {
                         Text("Hidden").tag("hidden")
@@ -586,10 +587,14 @@ struct BlacklistView: View {
                         List {
                             ForEach(0..<blockedItems.count, id: \.self) { index in
                                 HStack {
-                                    Image(systemName: "minus.circle.fill")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(.red)
-                                        .onTapGesture { if editingIndex == nil { blockedItems.remove(at: index) } }
+                                    Button(action: { if editingIndex == nil { blockedItems.remove(at: index) } }) {
+                                        Image(systemName: "minus.circle.fill")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(.red)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Remove from Blocklist".local)
+                                    .accessibilityLabel(String(format: "Remove %@ from blocklist".local, blockedItems[index]))
                                     Text(blockedItems[index])
                                 }
                             }
@@ -602,6 +607,8 @@ struct BlacklistView: View {
                                 .foregroundColor(.secondary)
                         }
                         .buttonStyle(.plain)
+                        .help("Add Device to Blocklist".local)
+                        .accessibilityLabel("Add device to blocklist".local)
                         .sheet(isPresented: $showSheet){
                             VStack {
                                 TextField("Enter Device Name".local, text: $temp).frame(width: 300)

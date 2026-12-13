@@ -57,9 +57,9 @@ struct AlertInputView: View {
                     .frame(height: 40)
                     .padding()
                 Text("Battery alert for")
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .font(.system(size: 17, weight: .semibold))
                 Text(name)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .font(.system(size: 17, weight: .semibold))
                 VStack {
                     HStack(spacing: 4) {
                         Toggle("Notify me when battery charged above:", isOn: $fullOn)
@@ -124,14 +124,13 @@ struct AlertInputView: View {
                 HStack(spacing: 16) {
                     let canDelete = alertList.map({$0.name}).contains(name)
                     if canDelete {
-                        Button(action: {
+                        Button(role: .destructive, action: {
                             alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
                             alertList.removeAll(where: {$0.name == name})
                             ud.set(object: alertList, forKey: "alertList")
                             onCancel()
                         }, label: {
                             Text("Delete")
-                                .foregroundColor(.red)
                                 .frame(width: 135, height: 30)
                         })
                     }
@@ -152,6 +151,8 @@ struct AlertInputView: View {
             })
             .padding(6)
             .buttonStyle(.plain)
+            .help("Close".local)
+            .accessibilityLabel("Close".local)
             .onHover { newValue in overCloseButton = newValue }
         }
         .frame(width: 360)

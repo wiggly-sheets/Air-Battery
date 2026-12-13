@@ -123,7 +123,7 @@ struct MultiBatteryView: View {
                                         Text(String(item.batteryLevel))
                                             .colorScheme(darkMode ? .dark : .light)
                                             .foregroundColor(item.isCharging != 0 ? Color("dark_"+getPowerColor(item)) : .blackWhite)
-                                            .font(.custom("Helvetica-Bold", size: item.batteryLevel>99 ? 32 : 42))
+                                            .font(.system(size: item.batteryLevel>99 ? 32 : 42, weight: .bold, design: .rounded))
                                             .frame(width: 100, alignment: .center)
                                             .scaleEffect(0.5)
                                             .offset(x:-0.2, y:1.5)
@@ -285,9 +285,13 @@ struct BlurView: NSViewRepresentable {
 
 struct PopoverBackground: View {
     var fromDock: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        if #available(macOS 26.0, *) {
+        // Reduce Motion needs no gate here: the popover has no animation to reduce.
+        if reduceTransparency {
+            Color(nsColor: .windowBackgroundColor)
+        } else if #available(macOS 26.0, *) {
             Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         } else {
             Color.clear.background(BlurView(material: fromDock ? .menu : .popover))
@@ -302,6 +306,7 @@ func getLowPowerModeEnabled() -> Bool {
 }
 
 struct popover: View {
+    @FocusState var focusedRow: Int?
     var fromDock: Bool = false
     var allDevice: [Device]
 
@@ -334,7 +339,6 @@ struct popover: View {
     @State private var overLowPowerButton = false
     @State private var isLowPowerMode = getLowPowerModeEnabled()
     @State private var overInfoButton = false
-    @State private var overQuitButton = false
     @State private var overSettButton = false
     @State private var overReloButton = false
     @State private var overStack = -1
@@ -380,14 +384,7 @@ struct popover: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.4), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.75
-                    )
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
             )
             .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 3)
     }
@@ -409,34 +406,18 @@ struct popover: View {
                         }
                 }
                 HStack(spacing: 4){
-                    if !fromDock {
-                        Button(action: {
-                            NSApp.terminate(self)
-                        }, label: {
-                            Image(systemName: "xmark.circle")
-                                .font(.system(size: 14, weight: .light))
-                                .frame(width: 14, height: 14, alignment: .center)
-                                .foregroundColor(overQuitButton ? .red : .secondary)
-                                .opacity(overQuitButton ? 1 : 0.7)
-                        })
-                        .focusable(false)
-                        .buttonStyle(PlainButtonStyle())
-                        .onHover{ hovering in overQuitButton = hovering }
-                    } else {
-                        Button(action: {
-                            dockWindow.orderOut(nil)
-                        }, label: {
-                            Image(systemName: "minus.circle")
-                                .font(.system(size: 14, weight: .light))
-                                .frame(width: 14, height: 14, alignment: .center)
-                                .foregroundColor(overQuitButton ? .myYellow : .secondary)
-                                .opacity(overQuitButton ? 1 : 0.7)
-                        })
-                        .focusable(false)
-                        .buttonStyle(PlainButtonStyle())
-                        .onHover{ hovering in overQuitButton = hovering }
-                    }
-                    
+                    Button(action: {
+                        NSApp.terminate(nil)
+                    }, label: {
+                        Image(systemName: "power")
+                            .font(.system(size: 14))
+                            .frame(width: 14, height: 14, alignment: .center)
+                            .foregroundColor(.secondary)
+                            .opacity(0.7)
+                    })
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Quit AirBattery".local)
+                    .accessibilityLabel("Quit AirBattery".local)
                     Button(action: {
                         dockWindow.orderOut(nil)
                         statusBarItem.menu?.cancelTracking()
@@ -446,13 +427,14 @@ struct popover: View {
                         }
                     }, label: {
                         Image(systemName: "info.circle")
-                            .font(.system(size: 14, weight: .light))
+                            .font(.system(size: 14))
                             .frame(width: 14, height: 14, alignment: .center)
                             .foregroundColor(overInfoButton ? .accentColor : .secondary)
                             .opacity(overInfoButton ? 1 : 0.7)
                     })
-                    .focusable(false)
                     .buttonStyle(PlainButtonStyle())
+                    .help("About AirBattery".local)
+                    .accessibilityLabel("About AirBattery".local)
                     .onHover{ hovering in overInfoButton = hovering }
                     Button(action: {
                         dockWindow.orderOut(nil)
@@ -460,13 +442,14 @@ struct popover: View {
                         openSettingPanel()
                     }, label: {
                         Image(systemName: "gearshape")
-                            .font(.system(size: 13.6, weight: .light))
+                            .font(.system(size: 14))
                             .frame(width: 14, height: 14, alignment: .center)
                             .foregroundColor(overSettButton ? .accentColor : .secondary)
                             .opacity(overSettButton ? 1 : 0.7)
                     })
-                    .focusable(false)
                     .buttonStyle(PlainButtonStyle())
+                    .help("Open Settings (Command-Comma)".local)
+                    .accessibilityLabel("Settings".local)
                     .onHover{ hovering in overSettButton = hovering }
                     // Fixes issue #129/#117 (feature request): quick Low Power Mode toggle.
                     Button(action: {
@@ -481,14 +464,14 @@ struct popover: View {
                         }
                     }, label: {
                         Image(systemName: isLowPowerMode ? "leaf.circle.fill" : "leaf.circle")
-                            .font(.system(size: 14, weight: .light))
+                            .font(.system(size: 14))
                             .frame(width: 14, height: 14, alignment: .center)
                             .foregroundColor(isLowPowerMode ? .myGreen : (overLowPowerButton ? .accentColor : .secondary))
                             .opacity(overLowPowerButton || isLowPowerMode ? 1 : 0.7)
                     })
-                    .focusable(false)
                     .buttonStyle(PlainButtonStyle())
                     .help("Toggle Low Power Mode".local)
+                    .accessibilityLabel((isLowPowerMode ? "Turn off Low Power Mode" : "Turn on Low Power Mode").local)
                     .onHover{ hovering in overLowPowerButton = hovering }
                     Spacer()
                     if nearCast {
@@ -506,13 +489,14 @@ struct popover: View {
                             }
                         }, label: {
                             Image(systemName: "antenna.radiowaves.left.and.right.circle")
-                                .font(.system(size: 14, weight: .light))
+                                .font(.system(size: 14))
                                 .frame(width: 14, height: 14, alignment: .center)
                                 .foregroundColor(overReloButton ? .accentColor : .secondary)
                                 .opacity(overReloButton ? 1 : 0.7)
                         })
-                        .focusable(false)
-                        .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(PlainButtonStyle())
+                        .help("Refresh".local)
+                        .accessibilityLabel("Refresh".local)
                         .onHover{ hovering in overReloButton = hovering }
                     }
                 }
@@ -521,39 +505,34 @@ struct popover: View {
                 .onHover{ hovering in (overStack, overStack2) = (-1, -1) }
                 VStack(alignment:.leading,spacing: 0) {
                     if allDevices.count < 1 && hiddenDevices.count < 1{
-                        HStack{
-                            /*Image(systemName: "exclamationmark.circle")
-                             .resizable()
-                             .aspectRatio(contentMode: .fit)
-                             .foregroundColor(.blackWhite)
-                             .frame(width: 20, height: 20, alignment: .center)
-                             Text("No Device Found!")
-                             .font(.system(size: 12))
-                             .foregroundColor(.blackWhite)
-                             .frame(height: 24, alignment: .center)
-                             .padding(.horizontal, 8)*/
+                        if InternalBattery.status.hasBattery {
                             let ib = ib2ab(InternalBattery.status)
-                            Image(getDeviceIcon(ib))
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .foregroundColor(.blackWhite)
-                                .frame(width: 22, height: 22, alignment: .center)
-                            Text("\(ib.deviceName)")
-                                .font(.system(size: 12))
-                                .foregroundColor(.blackWhite)
-                                .frame(height: 24, alignment: .center)
-                                .padding(.horizontal, 7)
-                            Spacer()
+                            HStack{
+                                Image(getDeviceIcon(ib))
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .foregroundColor(.blackWhite)
+                                    .frame(width: 22, height: 22, alignment: .center)
+                                Text("\(ib.deviceName)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.blackWhite)
+                                    .frame(height: 24, alignment: .center)
+                                    .padding(.horizontal, 7)
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 11)
+                            .onHover{ hovering in
+                                overStack2 = -1
+                                overStackNC = -1
+                                if hovering { overStack = 0 }
+                            }
+                            .background(overStack == 0 ? Color.blackWhite.opacity(0.15) : .clear)
+                        } else {
+                            ContentUnavailableView("No Devices Found", systemImage: "battery.0percent", description: Text("Bluetooth and local devices appear here when discovered."))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 11)
-                        .onHover{ hovering in
-                            overStack2 = -1
-                            overStackNC = -1
-                            if hovering { overStack = 0 }
-                        }
-                        .background(overStack == 0 ? Color.blackWhite.opacity(0.15) : .clear)
-                        if hiddenDevices.count > 0 { Divider() }
                     }
                     ForEach(allDevices.indices, id: \.self) { index in
                         VStack(spacing: 0){
@@ -582,12 +561,12 @@ struct popover: View {
                                         Spacer().frame(width: 0.5)
                                         if alertList.map({$0.name}).contains(allDevices[index].deviceName) {
                                             Image(systemName: "bell.fill")
-                                                .font(.system(size: 10))
+                                                .font(.system(size: 11))
                                                 .foregroundColor(.blackWhite)
                                         }
                                         if let key = pinKey(for: allDevices[index]), pinnedList.contains(key) {
                                             Image(systemName: "pin.fill")
-                                                .font(.system(size: 10))
+                                                .font(.system(size: 11))
                                                 .foregroundColor(.blackWhite)
                                                 .offset(y: 0.2)
                                         }
@@ -595,7 +574,7 @@ struct popover: View {
                                     Spacer()
                                     if allDevices[index].hasBattery {
                                         HStack(spacing: 10) {
-                                            if overStack == index && (hasVisibleActions || allDevices[index].deviceID == "@MacInternalBattery") {
+                                            if hasVisibleActions || allDevices[index].deviceID == "@MacInternalBattery" {
                                                 HStack(spacing: 3) {
                                                 // Fixes the hover-row time text (e.g. "Until Full: 02:24", "0 mins
                                                 // ago") getting crushed into a single-character-per-line column
@@ -619,13 +598,16 @@ struct popover: View {
                                                             ud.set(object: alertList, forKey: "alertList")
                                                         }, onCancel: {})
                                                     }, label: {
-                                                        Image("bell.circle")
+                                                        Image(systemName: "bell.circle")
                                                             .resizable().scaledToFit()
                                                             .frame(width: 18, height: 18, alignment: .center)
                                                             .foregroundColor(overAlertButton ? .accentColor : .secondary)
                                                     })
                                                     .buttonStyle(PlainButtonStyle())
+                                                    .help("Set Battery Alert".local)
+                                                    .accessibilityLabel(String(format: "Set battery alert for %@".local, allDevices[index].deviceName))
                                                     .onHover{ hovering in overAlertButton = hovering }
+                                                    .focused($focusedRow, equals: index)
                                                 } else {
                                                     Button(action: {
                                                         alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
@@ -639,13 +621,16 @@ struct popover: View {
                                                             }, onCancel: {})
                                                         }
                                                     }, label: {
-                                                        Image("bell.circle.fill")
+                                                        Image(systemName: "bell.circle.fill")
                                                             .resizable().scaledToFit()
                                                             .frame(width: 18, height: 18, alignment: .center)
                                                             .foregroundColor(overAlertButton ? .accentColor : .secondary)
                                                     })
                                                     .buttonStyle(PlainButtonStyle())
+                                                    .help("Edit Battery Alert".local)
+                                                    .accessibilityLabel(String(format: "Edit battery alert for %@".local, allDevices[index].deviceName))
                                                     .onHover{ hovering in overAlertButton = hovering }
+                                                    .focused($focusedRow, equals: index)
                                                 }
                                                 }
                                                 // Mac row has no other pin UI, so its pin button must stay available even when
@@ -658,13 +643,16 @@ struct popover: View {
                                                             ud.set(pinnedList, forKey: "pinnedList")
                                                             refeshPinnedBar()
                                                         }, label: {
-                                                            Image("pin.circle")
+                                                            Image(systemName: "pin.circle")
                                                                 .resizable().scaledToFit()
                                                                 .frame(width: 18, height: 18, alignment: .center)
                                                                 .foregroundColor(overPinButton ? .accentColor : .secondary)
                                                         })
                                                         .buttonStyle(PlainButtonStyle())
+                                                        .help("Pin to Menu Bar".local)
+                                                        .accessibilityLabel(String(format: "Pin %@ to menu bar".local, allDevices[index].deviceName))
                                                         .onHover{ hovering in overPinButton = hovering }
+                                                        .focused($focusedRow, equals: index)
                                                     } else if let key = pinKey(for: allDevices[index]) {
                                                         Button(action: {
                                                             pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
@@ -672,33 +660,33 @@ struct popover: View {
                                                             refeshPinnedBar(unpin: key)
                                                             ud.set(pinnedList, forKey: "pinnedList")
                                                         }, label: {
-                                                            Image("pin.circle.fill")
+                                                            Image(systemName: "pin.circle.fill")
                                                                 .resizable().scaledToFit()
                                                                 .frame(width: 18, height: 18, alignment: .center)
                                                                 .foregroundColor(overPinButton ? .accentColor : .secondary)
                                                         })
                                                         .buttonStyle(PlainButtonStyle())
+                                                        .help("Unpin from Menu Bar".local)
+                                                        .accessibilityLabel(String(format: "Unpin %@ from menu bar".local, allDevices[index].deviceName))
                                                         .onHover{ hovering in overPinButton = hovering }
+                                                        .focused($focusedRow, equals: index)
                                                     }
                                                 }
-                                                // Minimum deployment target is macOS 14.0, so the createAlert/.runModal-based
-                                                // copy-confirmation path used below is always available now.
+                                                // Copy silently: a clipboard write needs no modal confirmation.
                                                 if showActionCopyName {
                                                 Button(action: {
                                                     copyToClipboard(allDevices[index].deviceName)
-                                                    DispatchQueue.main.async {
-                                                        _ = createAlert(title: "Device Name Copied".local,
-                                                                        message: String(format: "Device name \"%@\" has been copied to the clipboard.".local, allDevices[index].deviceName),
-                                                                        button1: "OK".local).runModal()
-                                                    }
                                                 }, label: {
-                                                    Image("list.clipboard.fill.circle")
+                                                    Image(systemName: "doc.on.clipboard.fill")
                                                         .resizable().scaledToFit()
                                                         .frame(width: 18, height: 18, alignment: .center)
                                                         .foregroundColor(overCopyButton ? .accentColor : .secondary)
                                                 })
                                                 .buttonStyle(PlainButtonStyle())
+                                                .help("Copy Device Name".local)
+                                                .accessibilityLabel(String(format: "Copy name of %@".local, allDevices[index].deviceName))
                                                 .onHover{ hovering in overCopyButton = hovering }
+                                                .focused($focusedRow, equals: index)
                                                 }
                                                 // Fixes issue #108 (feature request): copy the device's
                                                 // identifier. Note this is a real MAC address for classic
@@ -710,11 +698,6 @@ struct popover: View {
                                                 if showActionCopyID {
                                                 Button(action: {
                                                     copyToClipboard(allDevices[index].deviceID)
-                                                    DispatchQueue.main.async {
-                                                        _ = createAlert(title: "Device ID Copied".local,
-                                                                        message: String(format: "Device ID \"%@\" has been copied to the clipboard.".local, allDevices[index].deviceID),
-                                                                        button1: "OK".local).runModal()
-                                                    }
                                                 }, label: {
                                                     Image(systemName: "number.circle")
                                                         .resizable().scaledToFit()
@@ -723,7 +706,9 @@ struct popover: View {
                                                 })
                                                 .buttonStyle(PlainButtonStyle())
                                                 .help("Copy Device ID".local)
+                                                .accessibilityLabel(String(format: "Copy ID of %@".local, allDevices[index].deviceName))
                                                 .onHover{ hovering in overIDButton = hovering }
+                                                .focused($focusedRow, equals: index)
                                                 }
 
                                                 // Fixes issue #135 (feature request): mute/unmute this device's
@@ -747,7 +732,9 @@ struct popover: View {
                                                         })
                                                         .buttonStyle(PlainButtonStyle())
                                                         .help("Mute low battery alerts for this device".local)
+                                                        .accessibilityLabel(String(format: "Mute alerts for %@".local, allDevices[index].deviceName))
                                                         .onHover{ hovering in overMuteButton = hovering }
+                                                        .focused($focusedRow, equals: index)
                                                     } else {
                                                         Button(action: {
                                                             mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
@@ -761,7 +748,9 @@ struct popover: View {
                                                         })
                                                         .buttonStyle(PlainButtonStyle())
                                                         .help("Unmute low battery alerts for this device".local)
+                                                        .accessibilityLabel(String(format: "Unmute alerts for %@".local, allDevices[index].deviceName))
                                                         .onHover{ hovering in overMuteButton = hovering }
+                                                        .focused($focusedRow, equals: index)
                                                     }
                                                 }
                                                 if showActionHide && allDevices[index].deviceID != "@MacInternalBattery" {
@@ -775,15 +764,20 @@ struct popover: View {
                                                             refeshPinnedBar()
                                                         }
                                                     }, label: {
-                                                        Image("eye.slash.circle")
+                                                        Image(systemName: "eye.slash.circle")
                                                             .resizable().scaledToFit()
                                                             .frame(width: 18, height: 18, alignment: .center)
                                                             .foregroundColor(overHideButton ? .accentColor : .secondary)
                                                     })
                                                     .buttonStyle(PlainButtonStyle())
+                                                    .help("Hide Device".local)
+                                                    .accessibilityLabel(String(format: "Hide %@".local, allDevices[index].deviceName))
                                                     .onHover{ hovering in overHideButton = hovering }
+                                                    .focused($focusedRow, equals: index)
                                                 }
                                             }
+                                            .opacity((overStack == index || focusedRow == index) ? 1 : 0)
+                                            .allowsHitTesting(overStack == index || focusedRow == index)
                                             }
                                             menuBatteryStyle(item: allDevices[index])
                                         }
@@ -792,11 +786,79 @@ struct popover: View {
                                 .padding(.vertical, 6)
                                 .padding(.horizontal, 10)
                                 .background(overStack == index ? Color.blackWhite.opacity(0.15) : .clear)//.cornerRadius(4)
-                                .clipShape(RoundedCornersShape(radius: 2.9, corners: index == allDevices.count - (hiddenDevices.count > 0 ? 0 : 1) ? [.bottomLeft, .bottomRight] : (index == 0 ? [.topLeft, .topRight] : [])))
+                                .clipShape(RoundedCornersShape(radius: 4, corners: index == allDevices.count - (hiddenDevices.count > 0 ? 0 : 1) ? [.bottomLeft, .bottomRight] : (index == 0 ? [.topLeft, .topRight] : [])))
                                 .onHover{ hovering in
                                     overStack2 = -1
                                     overStackNC = -1
                                     if overStack != index { overStack = index }
+                                }
+                                .contextMenu {
+                                    let device = allDevices[index]
+                                    if device.hasBattery && showActionAlerts {
+                                        if !alertList.map({$0.name}).contains(device.deviceName) {
+                                            Button("Set Battery Alert".local) {
+                                                let alert = btAlert(name: device.deviceName, full: 80, fullOn: true, fullSound: true, low: 20, lowOn: true, lowSound: true)
+                                                AlertWindowController().showAlert(with: alert, iconName: getDeviceIcon(device), onConfirm: { newAlert in
+                                                    alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
+                                                    alertList.append(newAlert)
+                                                    ud.set(object: alertList, forKey: "alertList")
+                                                }, onCancel: {})
+                                            }
+                                        } else if let alert = alertList.first(where: {$0.name == device.deviceName}) {
+                                            Button("Edit Battery Alert".local) {
+                                                AlertWindowController().showAlert(with: alert, iconName: getDeviceIcon(device), onConfirm: { newAlert in
+                                                    alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
+                                                    alertList.removeAll {$0.name == device.deviceName}
+                                                    alertList.append(newAlert)
+                                                    ud.set(object: alertList, forKey: "alertList")
+                                                }, onCancel: {})
+                                            }
+                                        }
+                                    }
+                                    if device.hasBattery && (showActionPin || device.deviceID == "@MacInternalBattery"), let key = pinKey(for: device) {
+                                        if pinnedList.contains(key) {
+                                            Button("Unpin from Menu Bar".local) {
+                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                pinnedList.removeAll(where: { $0 == key })
+                                                refeshPinnedBar(unpin: key)
+                                                ud.set(pinnedList, forKey: "pinnedList")
+                                            }
+                                        } else {
+                                            Button("Pin to Menu Bar".local) {
+                                                pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                                pinnedList.append(key)
+                                                ud.set(pinnedList, forKey: "pinnedList")
+                                                refeshPinnedBar()
+                                            }
+                                        }
+                                    }
+                                    if showActionCopyName { Button("Copy Device Name".local) { copyToClipboard(device.deviceName) } }
+                                    if showActionCopyID { Button("Copy Device ID".local) { copyToClipboard(device.deviceID) } }
+                                    if device.hasBattery && showActionMute {
+                                        if mutedDevices.contains(device.deviceName) {
+                                            Button("Unmute Battery Alerts".local) {
+                                                mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
+                                                mutedDevices.removeAll(where: { $0 == device.deviceName })
+                                                ud.set(mutedDevices, forKey: "mutedDevices")
+                                            }
+                                        } else {
+                                            Button("Mute Battery Alerts".local) {
+                                                mutedDevices = ud.stringArray(forKey: "mutedDevices") ?? []
+                                                mutedDevices.append(device.deviceName)
+                                                ud.set(mutedDevices, forKey: "mutedDevices")
+                                            }
+                                        }
+                                    }
+                                    if showActionHide && device.deviceID != "@MacInternalBattery" {
+                                        Divider()
+                                        Button("Hide Device".local, role: .destructive) {
+                                            if let current = allDevices.firstIndex(where: { $0.deviceName == device.deviceName }) { hidden.append(current) }
+                                            var blackList = ud.stringArray(forKey: "blackList") ?? []
+                                            blackList.append(device.deviceName)
+                                            ud.set(blackList, forKey: "blackList")
+                                            if (ud.stringArray(forKey: "pinnedList") ?? []).contains(device.deviceName) { refeshPinnedBar() }
+                                        }
+                                    }
                                 }
                                 .modifier(ManualDeviceReorder(name: allDevices[index].deviceName, devices: $allDevices, dragging: $draggingDeviceName))
                             }
@@ -806,7 +868,7 @@ struct popover: View {
                     if hiddenDevices.count > 0 {
                         if allDevices.count > 0 { Divider() }
                         HStack(spacing: 5){
-                            Image("sunglasses.fill")
+                            Image(systemName: "sunglasses.fill")
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .foregroundColor(.blackWhite)
@@ -844,8 +906,8 @@ struct popover: View {
                                             }
                                     })
                                     .buttonStyle(.plain)
-                                    .focusable(false)
                                     .help(hiddenDevices[index].deviceName)
+                                    .accessibilityLabel(String(format: "Show %@".local, hiddenDevices[index].deviceName))
                                 }
                             }
                         }
@@ -910,6 +972,7 @@ struct popover: View {
 }
 
 struct nearcastView: View {
+    @FocusState var focusedNCRow: Int?
     var devices: [Device]
     var mainIndex: Int
     @Binding var overStackNC: Int
@@ -949,23 +1012,26 @@ struct nearcastView: View {
                             Spacer().frame(width: 0.5)
                             if alertList.map({$0.name}).contains(devices[index].deviceName) {
                                 Image(systemName: "bell.fill")
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundColor(.blackWhite)
                             }
                             if devices[index].deviceName != "@MacInternalBattery" && pinnedList.contains(devices[index].deviceName) {
                                 Image(systemName: "pin.fill")
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundColor(.blackWhite)
                                     .offset(y: 0.2)
                             }
                         }.padding(.horizontal, 7)
                         Spacer()
                         HStack(spacing: 6) {
-                            if overStackNC == mainIndex && overStack == index && hasVisibleActions {
-                                Text("\(Int((Date().timeIntervalSince1970 - devices[index].lastUpdate) / 60))"+" mins ago".local)
-                                    .font(.system(size: 11))
+                            if hasVisibleActions {
+                                if overStackNC == mainIndex && overStack == index {
+                                    Text("\(Int((Date().timeIntervalSince1970 - devices[index].lastUpdate) / 60))"+" mins ago".local)
+                                        .font(.system(size: 11))
+                                }
                                 if devices[index].hasBattery {
                                     Spacer().frame(width: 1)
+                                    HStack(spacing: 3) {
                                     if showActionAlerts {
                                     if !alertList.map({$0.name}).contains(devices[index].deviceName) {
                                         Button(action: {
@@ -979,13 +1045,16 @@ struct nearcastView: View {
                                                 ud.set(object: alertList, forKey: "alertList")
                                             }, onCancel: {})
                                         }, label: {
-                                            Image("bell.circle")
+                                            Image(systemName: "bell.circle")
                                                 .resizable().scaledToFit()
                                                 .frame(width: 18, height: 18, alignment: .center)
                                                 .foregroundColor(overAlertButton ? .accentColor : .secondary)
                                         })
                                         .buttonStyle(PlainButtonStyle())
+                                        .help("Set Battery Alert".local)
+                                        .accessibilityLabel(String(format: "Set battery alert for %@".local, devices[index].deviceName))
                                         .onHover{ hovering in overAlertButton = hovering }
+                                        .focused($focusedNCRow, equals: index)
                                     } else {
                                         Button(action: {
                                             alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
@@ -999,13 +1068,16 @@ struct nearcastView: View {
                                                 }, onCancel: {})
                                             }
                                         }, label: {
-                                            Image("bell.circle.fill")
+                                            Image(systemName: "bell.circle.fill")
                                                 .resizable().scaledToFit()
                                                 .frame(width: 18, height: 18, alignment: .center)
                                                 .foregroundColor(overAlertButton ? .accentColor : .secondary)
                                         })
                                         .buttonStyle(PlainButtonStyle())
+                                        .help("Edit Battery Alert".local)
+                                        .accessibilityLabel(String(format: "Edit battery alert for %@".local, devices[index].deviceName))
                                         .onHover{ hovering in overAlertButton = hovering }
+                                        .focused($focusedNCRow, equals: index)
                                     }
                                     }
                                     if showActionPin && devices[index].deviceName != "@MacInternalBattery" {
@@ -1016,13 +1088,16 @@ struct nearcastView: View {
                                             ud.set(pinnedList, forKey: "pinnedList")
                                             refeshPinnedBar()
                                         }, label: {
-                                            Image("pin.circle")
+                                            Image(systemName: "pin.circle")
                                                 .resizable().scaledToFit()
                                                 .frame(width: 18, height: 18, alignment: .center)
                                                 .foregroundColor(overPinButton ? .accentColor : .secondary)
                                         })
                                         .buttonStyle(PlainButtonStyle())
+                                        .help("Pin to Menu Bar".local)
+                                        .accessibilityLabel(String(format: "Pin %@ to menu bar".local, devices[index].deviceName))
                                         .onHover{ hovering in overPinButton = hovering }
+                                        .focused($focusedNCRow, equals: index)
                                     } else {
                                         Button(action: {
                                             pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
@@ -1030,36 +1105,36 @@ struct nearcastView: View {
                                             ud.set(pinnedList, forKey: "pinnedList")
                                             refeshPinnedBar()
                                         }, label: {
-                                            Image("pin.circle.fill")
+                                            Image(systemName: "pin.circle.fill")
                                                 .resizable().scaledToFit()
                                                 .frame(width: 18, height: 18, alignment: .center)
                                                 .foregroundColor(overPinButton ? .accentColor : .secondary)
                                         })
                                         .buttonStyle(PlainButtonStyle())
+                                        .help("Unpin from Menu Bar".local)
+                                        .accessibilityLabel(String(format: "Unpin %@ from menu bar".local, devices[index].deviceName))
                                         .onHover{ hovering in overPinButton = hovering }
+                                        .focused($focusedNCRow, equals: index)
                                     }
                                     }
                                     if showActionCopyName {
                                     Button(action: {
                                         copyToClipboard(devices[index].deviceName)
-                                        _ = createAlert(title: "Device Name Copied".local,
-                                                        message: String(format: "Device name \"%@\" has been copied to the clipboard.".local, devices[index].deviceName),
-                                                        button1: "OK".local).runModal()
                                     }, label: {
-                                        Image("list.clipboard.fill.circle")
+                                        Image(systemName: "doc.on.clipboard.fill")
                                             .resizable().scaledToFit()
                                             .frame(width: 18, height: 18, alignment: .center)
                                             .foregroundColor(overCopyButton ? .accentColor : .secondary)
                                     })
                                     .buttonStyle(PlainButtonStyle())
+                                    .help("Copy Device Name".local)
+                                    .accessibilityLabel(String(format: "Copy name of %@".local, devices[index].deviceName))
                                     .onHover{ hovering in overCopyButton = hovering }
+                                    .focused($focusedNCRow, equals: index)
                                     }
                                     if showActionCopyID {
                                     Button(action: {
                                         copyToClipboard(devices[index].deviceID)
-                                        _ = createAlert(title: "Device ID Copied".local,
-                                                        message: String(format: "Device ID \"%@\" has been copied to the clipboard.".local, devices[index].deviceID),
-                                                        button1: "OK".local).runModal()
                                     }, label: {
                                         Image(systemName: "number.circle")
                                             .resizable().scaledToFit()
@@ -1068,8 +1143,13 @@ struct nearcastView: View {
                                     })
                                     .buttonStyle(PlainButtonStyle())
                                     .help("Copy Device ID".local)
+                                    .accessibilityLabel(String(format: "Copy ID of %@".local, devices[index].deviceName))
                                     .onHover{ hovering in overIDButton = hovering }
+                                    .focused($focusedNCRow, equals: index)
                                     }
+                                    }
+                                    .opacity((overStackNC == mainIndex && overStack == index) || focusedNCRow == index ? 1 : 0)
+                                    .allowsHitTesting((overStackNC == mainIndex && overStack == index) || focusedNCRow == index)
                                 }
                             }
                             if devices[index].hasBattery {
@@ -1088,9 +1168,51 @@ struct nearcastView: View {
                     // went away. Every other onHover in this file correctly branches on
                     // hovering; this one just wasn't.
                     .onHover{ hovering in overStack = hovering ? index : -1 }
+                    .contextMenu {
+                        if devices[index].hasBattery && showActionAlerts {
+                            if !alertList.map({$0.name}).contains(devices[index].deviceName) {
+                                Button("Set Battery Alert".local) {
+                                    let alert = btAlert(name: devices[index].deviceName, full: 80, fullOn: true, fullSound: true, low: 20, lowOn: true, lowSound: true)
+                                    AlertWindowController().showAlert(with: alert, iconName: getDeviceIcon(devices[index]), onConfirm: { newAlert in
+                                        alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
+                                        alertList.append(newAlert)
+                                        ud.set(object: alertList, forKey: "alertList")
+                                    }, onCancel: {})
+                                }
+                            } else if let alert = alertList.first(where: {$0.name == devices[index].deviceName}) {
+                                Button("Edit Battery Alert".local) {
+                                    AlertWindowController().showAlert(with: alert, iconName: getDeviceIcon(devices[index]), onConfirm: { newAlert in
+                                        alertList = ud.get(objectType: [btAlert].self, forKey: "alertList") ?? []
+                                        alertList.removeAll(where: {$0.name == devices[index].deviceName})
+                                        alertList.append(newAlert)
+                                        ud.set(object: alertList, forKey: "alertList")
+                                    }, onCancel: {})
+                                }
+                            }
+                        }
+                        if devices[index].hasBattery && showActionPin && devices[index].deviceName != "@MacInternalBattery" {
+                            if pinnedList.contains(devices[index].deviceName) {
+                                Button("Unpin from Menu Bar".local) {
+                                    pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                    pinnedList.removeAll { $0 == devices[index].deviceName }
+                                    ud.set(pinnedList, forKey: "pinnedList")
+                                    refeshPinnedBar()
+                                }
+                            } else {
+                                Button("Pin to Menu Bar".local) {
+                                    pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
+                                    pinnedList.append(devices[index].deviceName)
+                                    ud.set(pinnedList, forKey: "pinnedList")
+                                    refeshPinnedBar()
+                                }
+                            }
+                        }
+                        if showActionCopyName { Button("Copy Device Name".local) { copyToClipboard(devices[index].deviceName) } }
+                        if showActionCopyID { Button("Copy Device ID".local) { copyToClipboard(devices[index].deviceID) } }
+                    }
                 }
                 .background((overStackNC == mainIndex && overStack == index) ? Color.blackWhite.opacity(0.15) : .clear)
-                .clipShape(RoundedCornersShape(radius: 2.9, corners: index == devices.count - 1 ? [.bottomLeft, .bottomRight] : (index == 0 ? [.topLeft, .topRight] : [])))
+                .clipShape(RoundedCornersShape(radius: 4, corners: index == devices.count - 1 ? [.bottomLeft, .bottomRight] : (index == 0 ? [.topLeft, .topRight] : [])))
                 if index != devices.count-1 { Divider() }
             }
         }
@@ -1100,7 +1222,7 @@ struct nearcastView: View {
         .onHover{ hovering in overStackNC = hovering ? mainIndex : -1 }
         .padding(.horizontal, 6)
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .strokeBorder(Color.secondary, lineWidth: 1)
                 .padding(.vertical, -1)
                 .padding(.horizontal, 5)
@@ -1222,14 +1344,15 @@ class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private convenience init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 440),
-            styleMask: [.titled, .closable, .miniaturizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "AirBattery Settings".local
+        window.title = "Settings".local
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 600, height: 440)
-        window.contentMaxSize = NSSize(width: 600, height: 440)
+        window.initialFirstResponder = nil
+        // No initial focus (native Settings behaviour): first responder stays nil on open.
         window.center()
         window.contentView = NSHostingView(rootView: SettingsView())
         self.init(window: window)

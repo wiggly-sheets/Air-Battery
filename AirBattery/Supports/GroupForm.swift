@@ -100,27 +100,18 @@ struct SSlider: View {
 
 struct SInfoButton: View {
     var tips: LocalizedStringKey
-    @State private var isPresented: Bool = false
-    
+
     var body: some View {
-        Button(action: {
-            isPresented = true
-        }, label: {
+        // Tooltip + VoiceOver label carry the tip text; a modal sheet for a one-line
+        // tip is too heavy. The full help text also belongs in section footers.
+        Button(action: {}, label: {
             Image(systemName: "info.circle")
-                .font(.system(size: 15, weight: .light))
+                .font(.system(size: 15))
                 .opacity(0.5)
         })
         .buttonStyle(.plain)
-        .sheet(isPresented: $isPresented) {
-            VStack(alignment: .trailing) {
-                GroupBox { Text(tips).padding() }
-                Button(action: {
-                    isPresented = false
-                }, label: {
-                    Text("OK").frame(width: 30)
-                }).keyboardShortcut(.defaultAction)
-            }.padding()
-        }
+        .help(tips)
+        .accessibilityLabel(Text(tips))
     }
 }
 

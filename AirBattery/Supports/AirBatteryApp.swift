@@ -42,6 +42,14 @@ struct AirBatteryApp: App {
         Settings {
             SettingsView()
         }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings...".local) {
+                    openSettingPanel()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 
@@ -70,6 +78,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     
     //var statusMenu: NSMenu = NSMenu()
     var menu: NSMenu = NSMenu()
+    var cmdCommaMonitor: Any?
     var startTime = Date()
     let nc = NSWorkspace.shared.notificationCenter
     // deviceIsConnected(notification:fromDevice:) below used to dispatch its work onto
@@ -119,7 +128,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                     ncDeviceCount += count
                 }
             }
-            let menuHeight = CGFloat((max(max(allDevices.count,1)+ncDeviceCount,1)+hiddenRow)*37+30+ncCount)
+            let menuHeight = CGFloat((max(max(allDevices.count,1)+ncDeviceCount,1)+hiddenRow)*37+30+ncCount) + ((allDevices.count == 0 && ncDeviceCount == 0 && hiddenRow == 0) ? 100 : 0)
             let mouse = NSEvent.mouseLocation
             var menuX = mouse.x
             var menuY = mouse.y
@@ -240,8 +249,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         
         if showOn == "dock" || showOn == "both" { NSApp.setActivationPolicy(.regular) }
         isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds, .withTimeZone]
-        menu.addItem(withTitle:"Settings...".local, action: #selector(openSetting), keyEquivalent: "")
-        menu.addItem(withTitle:"About AirBattery".local, action: #selector(openAbout), keyEquivalent: "")
+        let settingsItem = NSMenuItem(title: "Settings...".local, action: #selector(openSetting), keyEquivalent: ",")
+        settingsItem.keyEquivalentModifierMask = .command
+        menu.addItem(settingsItem)
+        menu.addItem(withTitle: "About AirBattery".local, action: #selector(openAbout), keyEquivalent: "")
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit AirBattery".local, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quitItem.keyEquivalentModifierMask = .command
+        menu.addItem(quitItem)
         
         //Handle legacy preferences
         if let alertList = (ud.object(forKey: "alertList") ?? []) as? [String] {
@@ -379,6 +394,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         let opts: ProcessInfo.ActivityOptions = [.automaticTerminationDisabled, .suddenTerminationDisabled]
         keepAliveActivity = ProcessInfo.processInfo.beginActivity(options: opts, reason: "AirBattery menu bar monitoring")
+
+        // This app has no main menu (no WindowGroup, manual Settings window), so the
+        // SwiftUI .commands shortcut alone never fires. A local monitor is the reliable
+        // path for Command-Comma while the app is active.
+        cmdCommaMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, NSApp.modalWindow == nil {
+                if event.charactersIgnoringModifiers == "," {
+                    openSettingPanel()
+                    return nil
+                }
+                if event.charactersIgnoringModifiers == "q" {
+                    NSApp.terminate(nil)
+                    return nil
+                }
+            }
+            return event
+        }
 
         if showOn == "dock" || showOn == "both" {
             let tipID = "ab.docktile-power.note"
