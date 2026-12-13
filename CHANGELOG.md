@@ -5,12 +5,25 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
-### Changed
 
+
+### Added
+- The built-in battery now records charge history (level, charging state and, on this Mac, watts). Every device row has a chevron that expands charge history: a chart of level over time plus last full charge, last charge start/end, charge rate and average draw.
+- Any pinned device can be highlighted in the menu bar: it stays in full color even when Colorful Battery Icon is off, and the built-in Mac battery shows in the menu bar when highlighted even if it is not pinned. Set it from the device right-click menu or Settings > Display > Highlighted Device.
+- Settings > General shows the full built-in battery picture: condition, health, cycle count, current/full/design capacity in mAh, adapter wattage, voltage, temperature and manufacture date when the hardware reports them, and the battery serial number with a copy button.
+
+### Changed
 - Device row actions are now reachable by keyboard, VoiceOver and right-click (context menu), with tooltips on every icon button. Copying a device name or ID no longer shows a modal confirmation.
 - The popover no longer shows fake close/minimize traffic-light buttons; it closes by clicking outside, and Quit is in the Dock menu.
 - Settings opens with Command-Comma, its window title is simply "Settings", and it can grow taller than 440pt. Settings info icons now show a tooltip instead of a modal sheet.
 - Row highlights use concentric corners, the popover border follows the appearance instead of a fixed white gradient, and the popover falls back to a solid background when Reduce Transparency is on. An empty popover now shows a proper empty state.
+- Bluetooth profile refreshes are coalesced (one `system_profiler` run per minute at most), the menu-bar battery is read once per second instead of twice, pinned icons are re-rendered only when something changed, and dead code and unused assets were removed.
+
+### Fixed
+- Low-battery and full-charge alerts no longer repeat on every scan cycle; the duplicate alert timer in the Dock tile view is gone.
+- The log reader no longer replays old events after a failed run and no longer logs phantom devices with an empty address.
+- Division by zero is guarded in battery level/health math, and the reported level is clamped to 0-100.
+- NearCast resends no longer insert a phantom Mac row on machines without a built-in battery, payload writes are atomic, and the notification type is honored.
 
 ## [1.6.9] - 2026-12-08
 

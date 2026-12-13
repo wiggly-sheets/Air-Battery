@@ -151,6 +151,7 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     @objc func scan(longScan: Bool = false) {
+        guard readBTDevice || ideviceOverBLE || readBLEDevice else { return }
         if centralManager.state == .poweredOn && !centralManager.isScanning {
             centralManager.scanForPeripherals(withServices: nil, options: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + (longScan ? 15.0 : 5.0)) {
@@ -228,7 +229,7 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             }
         }
         if get {
-            self.peripherals.append(peripheral)
+            if !self.peripherals.contains(peripheral) { self.peripherals.append(peripheral) }
             self.centralManager.connect(peripheral, options: nil)
             // Safety net: if we never end up reading any characteristic on this peripheral
             // (e.g. it doesn't expose the services we're looking for, or a read never
@@ -505,25 +506,4 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
     
-    func getPaired() -> [String]{
-        var paired:[String] = []
-        //guard let result = process(path: "/usr/sbin/system_profiler", arguments: ["SPBluetoothDataType", "-json"]) else { return paired }
-        if let json = try? JSONSerialization.jsonObject(with: Data(SPBluetoothDataModel.shared.data.utf8), options: []) as? [String: Any],
-        let SPBluetoothDataTypeRaw = json["SPBluetoothDataType"] as? [Any],
-        let SPBluetoothDataType = SPBluetoothDataTypeRaw.first as? [String: Any]{
-            if let device_connected = SPBluetoothDataType["device_connected"] as? [Any]{
-                for device in device_connected{
-                    guard let d = device as? [String: Any] else { continue }
-                    if let key = d.keys.first { paired.append(key) }
-                }
-            }
-            if let device_connected = SPBluetoothDataType["device_not_connected"] as? [Any]{
-                for device in device_connected{
-                    guard let d = device as? [String: Any] else { continue }
-                    if let key = d.keys.first { paired.append(key) }
-                }
-            }
-        }
-        return paired
-    }
 }
