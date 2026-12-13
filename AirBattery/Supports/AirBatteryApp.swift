@@ -20,6 +20,8 @@ let ncFolder = fd.urls(for: .libraryDirectory, in: .userDomainMask).first!.appen
 let systemUUID = getMacDeviceUUID()
 var dockWindow = AutoHideWindow()
 var menuPopover = MenuBarPopoverWindow()
+var popoverResizeHandler: (() -> Void)?
+var pinnedRenderCache: [String: String] = [:]
 let bleBattery = BLEBattery()
 let btdBattery = BTDBattery()
 var updateDelay = 1
@@ -172,12 +174,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
             dockWindow.contentView?.layer?.cornerRadius = 7
             dockWindow.contentView?.layer?.masksToBounds = true
             dockWindow.makeKeyAndOrderFront(nil)
+            popoverResizeHandler = { [weak contentView] in
+                guard let contentView else { return }
+                var frame = contentView.frame
+                let delta = contentView.fittingSize.height - frame.height
+                if abs(delta) < 1 { return }
+                frame.size.height += delta
+                frame.origin.y = max(frame.origin.y, 0)
+                contentView.frame = frame
+                dockWindow.setFrame(frame, display: true)
+            }
         }
         return true
     }
     
     func applicationWillFinishLaunching(_ notification: Notification) {
         SelfTest.runIfRequested()
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            BatteryHistoryStore.shared.flush()
+        }
         // default defaults (used if not set)
         ud.register(
             defaults: [
@@ -499,7 +514,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
                         print("ℹ️ \(name) (\(macAdd)) connected")
                         deviceConnectQueue.async {
                             usleep(2500000)
-                            //if !appleMacPrefix.contains(prefix) {
                             if !device.isAppleDevice {
                                 SPBluetoothDataModel.shared.refeshData { _ in
                                     LogReader.shared.run(.connect)
@@ -522,30 +536,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         }
     }
     
-    /*func menuWillOpen(_ menu: NSMenu) {
-        dockWindow.orderOut(nil)
-        var allDevices = AirBatteryModel.getAll()
-        let ibStatus = InternalBattery.status
-        if ibStatus.hasBattery { allDevices.insert(ib2ab(ibStatus), at: 0) }
-        let contentViewSwiftUI = popover(fromDock: false, allDevice: allDevices)
-        let contentView = NSHostingView(rootView: contentViewSwiftUI)
-        let hiddenRow = AirBatteryModel.getBlackList().count > 0 ? 1 : 0
-        let allNearcast = getFiles(withExtension: "json", in: ncFolder)
-        var ncCount = 0
-        var ncDeviceCount = 0
-        for jsonUrl in allNearcast {
-            let count = AirBatteryModel.ncGetAll(url: jsonUrl).count
-            if count != 0 {
-                ncCount += 7
-                ncDeviceCount += count
-            }
-        }
-        contentView.frame = NSRect(x: 0, y: 0, width: 352, height: (max(max(allDevices.count,1)+ncDeviceCount,1)+hiddenRow)*37+20+ncCount)
-        let menuItem = NSMenuItem()
-        menuItem.view = contentView
-        statusMenu.removeAllItems()
-        statusMenu.addItem(menuItem)
-    }*/
     
     @objc func togglePopover(_ sender: Any?) {
         if menuPopover.isVisible {
@@ -584,6 +574,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         // MenuBarPopoverWindow.resignKey order it out like a native menu.
         NSApp.activate(ignoringOtherApps: true)
         menuPopover.makeKeyAndOrderFront(nil)
+        popoverResizeHandler = { [weak hosting] in
+            guard let hosting else { return }
+            var newSize = hosting.fittingSize
+            if newSize.width < 1 { newSize.width = 372 }
+            if newSize.height < 1 { newSize.height = 300 }
+            menuPopover.setContentSize(newSize)
+            var origin = NSPoint(x: buttonRect.midX - newSize.width / 2, y: buttonRect.minY - newSize.height - 2)
+            if let screen = buttonWindow.screen {
+                let visible = screen.visibleFrame
+                origin.x = max(visible.minX + 8, min(origin.x, visible.maxX - newSize.width - 8))
+                origin.y = max(visible.minY + 8, origin.y)
+            }
+            menuPopover.setFrameOrigin(origin)
+        }
     }
     
     @objc func handleURLEvent(_ event: NSAppleEventDescriptor, replyEvent: NSAppleEventDescriptor) {
@@ -740,7 +744,11 @@ func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) 
     // ImageRenderer does not inherit the status bar's appearance, so pick it explicitly;
     // otherwise the percentage text renders black on a dark menu bar.
     let scheme: ColorScheme = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-    let content = menuBarBatteryView(item: device, showLabel: true)
+    let highlighted = ud.string(forKey: "highlightedDevice") == device.deviceName
+    let cacheKey = [device.deviceName, "\(device.batteryLevel)", "\(device.isCharging)", "\(device.isCharged)", "\(device.acPowered)", "\(device.lowPower)", "\(highlighted)", "\(scheme == .dark)", "\(ud.bool(forKey: "colorfulBattery"))", "\(ud.bool(forKey: "iosBatteryStyle"))", ud.string(forKey: "batteryPercent") ?? "", "\(ud.object(forKey: "hideLevel") as? Int ?? 90)", ud.string(forKey: "menuBarLabelStyle") ?? "", ud.string(forKey: "menuBarLogoPosition") ?? ""].joined(separator: "|")
+    if pinnedRenderCache[device.deviceName] == cacheKey { return }
+    pinnedRenderCache[device.deviceName] = cacheKey
+    let content = menuBarBatteryView(item: device, showLabel: true, forceColorful: highlighted)
         .environment(\.colorScheme, scheme)
     let renderer = ImageRenderer(content: content)
     renderer.scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -766,6 +774,7 @@ func setPinnedButtonBatteryDisplay(_ button: NSStatusBarButton, device: Device) 
 func refeshPinnedBar(unpin: String? = nil) {
     var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     if let unpin = unpin { pinnedList.removeAll(where: { $0 == unpin }) }
+    if !pinnedList.contains(where: { $0 != "@MacInternalBattery" }) && pinnedItems.isEmpty { return }
     var allDevices = AirBatteryModel.getAll()
     let ncFiles = getFiles(withExtension: "json", in: ncFolder)
     for ncFile in ncFiles { allDevices += AirBatteryModel.ncGetAll(url: ncFile) }
@@ -786,6 +795,7 @@ func refeshPinnedBar(unpin: String? = nil) {
     let desiredDevices = desiredNames.compactMap { name in pinnedDevices.first(where: { $0.deviceName == name }) }
 
     if currentNames != desiredNames {
+        pinnedRenderCache.removeAll()
         for item in pinnedItems { NSStatusBar.system.removeStatusItem(item) }
         pinnedItems.removeAll()
         // New status items appear left of existing ones, so create them right-to-left.
@@ -827,10 +837,6 @@ func ensureLoginItem(enabled: Bool) -> Bool {
         NSLog("[AirBattery] SMAppService register/unregister failed: \(error.localizedDescription)")
         return false
     }
-}
-
-func registerDefaults() {
-    UserDefaults.standard.register(defaults: ["LaunchAtLogin": false])
 }
 
 // In-app self-test for the parts unit tests cannot reach: real hardware reads and

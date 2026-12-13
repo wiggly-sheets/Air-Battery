@@ -47,6 +47,8 @@ struct BatteryView: View {
 
 struct menuBatteryStyle: View {
     var item: Device
+    var forceColorful: Bool = false
+    var effectiveColorful: Bool { colorfulBattery || forceColorful }
     @AppStorage("colorfulBattery") var colorfulBattery = false
     @AppStorage("iosBatteryStyle") var iosBatteryStyle = false
     @AppStorage("batteryPercent") var batteryPercent = "outside"
@@ -74,7 +76,7 @@ struct menuBatteryStyle: View {
                 if !iosBatteryStyle {
                     let width = round(max(2, min(19, Double(item.batteryLevel)/100*19)))
                     ZStack(alignment: .leading) {
-                        if colorfulBattery || batteryPercent == "inside" {
+                        if effectiveColorful || batteryPercent == "inside" {
                             Image("batt_outline_bold")
                         } else {
                             Image("batt_outline")
@@ -82,11 +84,11 @@ struct menuBatteryStyle: View {
                         if batteryPercent == "inside" && !(item.batteryLevel > hideLevel) {
                             BatteryLevelView(item: item)
                                 .scaleEffect(0.9)
-                                .foregroundColor(colorfulBattery ? Color(getPowerColor(item)) : .primary)
+                                .foregroundColor(effectiveColorful ? Color(getPowerColor(item)) : .primary)
                                 .offset(x: item.batteryLevel < 100 ? -1 : -0.5)
                         } else {
                             Rectangle()
-                                .fill(colorfulBattery ? Color(getPowerColor(item)) : (item.batteryLevel <= 10 ? .red : .primary))
+                                .fill(effectiveColorful ? Color(getPowerColor(item)) : (item.batteryLevel <= 10 ? .red : .primary))
                                 .frame(width: width, height: 8, alignment: .leading)
                                 .clipShape(RoundedRectangle(cornerRadius: 1.5, style: .continuous))
                                 .offset(x: 2)
@@ -114,7 +116,7 @@ struct menuBatteryStyle: View {
                             )
                         Image("battery.100percent")
                             .resizable().scaledToFit()
-                            .foregroundColor(colorfulBattery ? Color(getPowerColor(item) + "2") : (item.batteryLevel <= 10 ? .red : .primary))
+                            .foregroundColor(effectiveColorful ? Color(getPowerColor(item) + "2") : (item.batteryLevel <= 10 ? .red : .primary))
                             .frame(width: 27)
                             .mask(
                                 HStack {
@@ -123,7 +125,7 @@ struct menuBatteryStyle: View {
                                 }
                             )
                         if batteryPercent == "inside" && !(item.batteryLevel > hideLevel) {
-                            if colorfulBattery {
+                            if effectiveColorful {
                                 BatteryLevelView(item: item)
                                     .foregroundColor(.white)
                             } else {
@@ -159,6 +161,7 @@ func menuBarLabelWidth(_ name: String, fontSize: CGFloat) -> CGFloat {
 struct menuBarBatteryView: View {
     var item: Device
     var showLabel: Bool
+    var forceColorful: Bool = false
     @AppStorage("menuBarLogoPosition") var logoPosition = "left"
     @AppStorage("menuBarLabelStyle") var labelStyle = "icon"
 
@@ -166,22 +169,22 @@ struct menuBarBatteryView: View {
         if showLabel && labelStyle != "none" {
             switch logoPosition {
             case "right":
-                HStack(alignment: .center, spacing: 2) { menuBatteryStyle(item: item); label(size: 17) }
+                HStack(alignment: .center, spacing: 2) { menuBatteryStyle(item: item, forceColorful: forceColorful); label(size: 17) }
             case "above":
                 VStack(spacing: 1) {
                     label(size: 9)
-                    menuBatteryStyle(item: item).fixedSize(horizontal: false, vertical: true)
+                    menuBatteryStyle(item: item, forceColorful: forceColorful).fixedSize(horizontal: false, vertical: true)
                 }
             case "below":
                 VStack(spacing: 1) {
-                    menuBatteryStyle(item: item).fixedSize(horizontal: false, vertical: true)
+                    menuBatteryStyle(item: item, forceColorful: forceColorful).fixedSize(horizontal: false, vertical: true)
                     label(size: 9)
                 }
             default:
-                HStack(alignment: .center, spacing: 2) { label(size: 17); menuBatteryStyle(item: item) }
+                HStack(alignment: .center, spacing: 2) { label(size: 17); menuBatteryStyle(item: item, forceColorful: forceColorful) }
             }
         } else {
-            menuBatteryStyle(item: item)
+            menuBatteryStyle(item: item, forceColorful: forceColorful)
         }
     }
 
@@ -228,13 +231,18 @@ struct mainBatteryView: View {
     @AppStorage("test_iblevel") var test_iblevel = 100
 
     @State var factor = 0.0
+    @State var lastTooltipName: String = ""
+    @AppStorage("highlightedDevice") var highlightedDevice = ""
+
+    var isHighlightedMac: Bool { highlightedDevice == "@MacInternalBattery" }
+    var mainVisible: Bool { macPinned || isHighlightedMac }
 
     var macPinned: Bool {
         (ud.stringArray(forKey: "pinnedList") ?? []).contains("@MacInternalBattery")
     }
 
     var showTime: Bool {
-        (item.acPowered ? batteryTimeToFull : batteryTimeLeft) && item.hasBattery && macPinned
+        (item.acPowered ? batteryTimeToFull : batteryTimeLeft) && item.hasBattery && mainVisible
             && !item.timeLeft.isEmpty && item.timeLeft != "…" && item.timeLeft != "∞"
     }
 
@@ -266,8 +274,8 @@ struct mainBatteryView: View {
 
     @ViewBuilder
     var batteryContent: some View {
-        if item.hasBattery && macPinned {
-            menuBarBatteryView(item: ib2ab(item), showLabel: showMacBookLogo)
+        if item.hasBattery && mainVisible {
+            menuBarBatteryView(item: ib2ab(item), showLabel: showMacBookLogo, forceColorful: isHighlightedMac)
         } else {
             Image("bolt.square.fill")
                 .resizable()
@@ -281,7 +289,7 @@ struct mainBatteryView: View {
     }
 
     func targetWidth() -> Double {
-        if !(item.hasBattery && macPinned) { return 36 }
+        if !(item.hasBattery && mainVisible) { return 36 }
         var width: Double = 42
         if batteryPercent == "outside" && !(item.batteryLevel > hideLevel) { width = 76 }
         if showMacBookLogo && labelStyle != "none" {
@@ -319,32 +327,35 @@ struct mainBatteryView: View {
         .onReceive(mainTimer) { t in
             // The composite image has no title of its own, so expose the full device name
             // while the visible label may be truncated.
-            statusBarItem.button?.toolTip = ib2ab(item).deviceName
-            statusBarItem.button?.setAccessibilityLabel(ib2ab(item).deviceName)
+            let tipName = ib2ab(item).deviceName
+            if tipName != lastTooltipName {
+                lastTooltipName = tipName
+                statusBarItem.button?.toolTip = tipName
+                statusBarItem.button?.setAccessibilityLabel(tipName)
+            }
             let previousColor = getPowerColor(ib2ab(item))
             // The first render can happen before the async machine-type lookup finishes,
             // leaving item.hasBattery false. Adopt the real status as soon as it appears;
             // the branch below only refreshes item when it already believes a battery exists.
             if !item.hasBattery, InternalBattery.status.hasBattery {
-                item = InternalBattery.status
-                if macPinned, statusBarItem.button?.frame.size.width != CGFloat(targetWidth()) {
+                if item != InternalBattery.status { item = InternalBattery.status }
+                if mainVisible, statusBarItem.button?.frame.size.width != CGFloat(targetWidth()) {
                     setStatusBar(width: targetWidth())
                 }
             }
             if item.hasBattery {
-                InternalBattery.status = getPowerState()
+                var fresh = getPowerState()
+                InternalBattery.status = fresh
+                if macPinned && test_debug {
+                    fresh = iBattery(hasBattery: test_hasib, isCharging: !test_full, isCharged: false, acPowered: test_ac, timeLeft: "", batteryLevel: test_iblevel)
+                    InternalBattery.status = fresh
+                }
+                if item != fresh { item = fresh }
                 let width = statusBarItem.button?.frame.size.width
                 if macPinned {
-                    if test_debug {
-                        InternalBattery.status = iBattery(hasBattery: test_hasib, isCharging: !test_full, isCharged: false, acPowered: test_ac, timeLeft: "", batteryLevel: test_iblevel)
-                    } else {
-                        InternalBattery.status = getPowerState()
-                    }
-                    item = InternalBattery.status
                     let target = targetWidth()
                     if width != target { setStatusBar(width: target) }
                 } else {
-                    item = InternalBattery.status
                     if width != 36 { setStatusBar(width: 36) }
                 }
             } else {
@@ -352,7 +363,7 @@ struct mainBatteryView: View {
                     let width = statusBarItem.button?.frame.size.width
                     if width != 36 { setStatusBar(width: 36) }
                     InternalBattery.status = iBattery(hasBattery: test_hasib, isCharging: !test_full, isCharged: false, acPowered: test_ac, timeLeft: "", batteryLevel: test_iblevel)
-                    item = InternalBattery.status
+                    if item != InternalBattery.status { item = InternalBattery.status }
                 }
             }
             // SwiftUI updates the hosted view's layers directly, which does not mark the

@@ -9,6 +9,7 @@ import SwiftUI
 import WidgetKit
 import Combine
 import UniformTypeIdentifiers
+import Charts
 //import UserNotifications
 
 /*let test_data: [CGFloat] = [99,80,80,73,70,60,59,51,30,30,25,25,19,18,17,15,12,10,10,9] // Sample data
@@ -202,7 +203,6 @@ struct MultiBatteryView: View {
             darkMode = getDarkMode()
             NSApp.dockTile.display()
         }
-        .onReceive(alertTimer) {_ in batteryAlert() }
         .onReceive(widgetViewTimer) {_ in
             if widgetInterval != -1 { WidgetCenter.shared.reloadAllTimelines() }
         }
@@ -223,7 +223,7 @@ struct MultiBatteryView: View {
         .onReceive(nearCastTimer) {_ in
             if nearCast && ncGroupID != ""{
                 var allDevices = AirBatteryModel.getAll()
-                allDevices.insert(ib2ab(InternalBattery.status), at: 0)
+                if InternalBattery.status.hasBattery { allDevices.insert(ib2ab(InternalBattery.status), at: 0) }
                 do {
                     let jsonData = try JSONEncoder().encode(allDevices)
                     guard let jsonString = String(data: jsonData, encoding: .utf8) else { return }
@@ -350,6 +350,8 @@ struct popover: View {
     @State private var pinnedList = ud.stringArray(forKey: "pinnedList") ?? []
     @State private var allNearcast = getFiles(withExtension: "json", in: ncFolder)
     @State private var draggingDeviceName: String?
+    @State private var expandedKey: String?
+    @AppStorage("highlightedDevice") var highlightedDevice = ""
 
     private var hasVisibleActions: Bool {
         showActionAlerts || showActionPin || showActionCopyName || showActionCopyID || showActionMute || showActionHide
@@ -362,6 +364,56 @@ struct popover: View {
         // Sentinel-named non-local device: nil = unpinnable, never matches local Mac pin.
         if device.deviceID == "@MacInternalBattery" { return "@MacInternalBattery" }
         return device.deviceName == "@MacInternalBattery" ? nil : device.deviceName
+    }
+
+    private func deviceSignatures(_ devices: [Device]) -> [String] {
+        devices.map { "\($0.deviceName)|\($0.deviceID)|\($0.batteryLevel)|\($0.isCharging)|\($0.isCharged)|\($0.acPowered)|\($0.isHidden)|\($0.parentName)" }
+    }
+
+    private func historyDate(_ t: Double?) -> String {
+        guard let t else { return "—" }
+        return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.system(size: 12)).foregroundColor(.secondary)
+            Spacer(minLength: 8)
+            Text(value).font(.system(size: 12)).foregroundColor(.blackWhite)
+        }
+    }
+
+    @ViewBuilder
+    private func deviceDetail(for device: Device) -> some View {
+        let samples = BatteryHistoryStore.shared.samples(for: device.deviceName)
+        VStack(alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .trailing)], spacing: 4) {
+                detailRow("Last Full", historyDate(BatteryHistoryStore.lastFullAt(samples)))
+                detailRow("Charging Started", historyDate(BatteryHistoryStore.lastChargeStart(samples)))
+                detailRow("Charging Ended", historyDate(BatteryHistoryStore.lastChargeEnd(samples)))
+                detailRow("Charge Rate", BatteryHistoryStore.ratePercentPerHour(samples).map { String(format: "%.1f%%/h", $0) } ?? "—")
+                if device.deviceID == "@MacInternalBattery" {
+                    detailRow("Avg Draw", BatteryHistoryStore.averageWatts(samples).map { String(format: "%.1f W", $0) } ?? "—")
+                }
+                detailRow("Recorded Samples", "\(samples.count)")
+            }
+            if samples.count >= 2 {
+                let chartSamples = downsampledHistory(samples)
+                Chart {
+                    ForEach(Array(chartSamples.enumerated()), id: \.offset) { _, sample in
+                        AreaMark(x: .value("Time", Date(timeIntervalSince1970: sample.t)), y: .value("Level", sample.level))
+                        LineMark(x: .value("Time", Date(timeIntervalSince1970: sample.t)), y: .value("Level", sample.level))
+                    }
+                }
+                .frame(height: 90)
+                .chartYScale(domain: 0...100)
+            } else {
+                Text("Not enough history yet — keep AirBattery running to record charge levels.")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.top, 2)
     }
     
     // Liquid Glass pass, continued: wraps the existing content (unchanged below, renamed to
@@ -780,6 +832,17 @@ struct popover: View {
                                             .allowsHitTesting(overStack == index || focusedRow == index)
                                             }
                                             menuBatteryStyle(item: allDevices[index])
+                                            Button {
+                                                let name = allDevices[index].deviceName
+                                                withAnimation { expandedKey = expandedKey == name ? nil : name }
+                                            } label: {
+                                                Image(systemName: expandedKey == allDevices[index].deviceName ? "chevron.up" : "chevron.down")
+                                                    .font(.system(size: 11))
+                                                    .foregroundColor(.secondary)
+                                            }
+                                            .buttonStyle(PlainButtonStyle())
+                                            .help(expandedKey == allDevices[index].deviceName ? "Hide history".local : "Show history".local)
+                                            .accessibilityLabel("Toggle history for \(allDevices[index].deviceName)")
                                         }
                                     }
                                 }
@@ -832,6 +895,12 @@ struct popover: View {
                                             }
                                         }
                                     }
+                                    if device.hasBattery, let key = pinKey(for: device), pinnedList.contains(key) {
+                                        Button(highlightedDevice == key ? "Remove Highlight".local : "Highlight in Menu Bar".local) {
+                                            highlightedDevice = highlightedDevice == key ? "" : key
+                                            refeshPinnedBar()
+                                        }
+                                    }
                                     if showActionCopyName { Button("Copy Device Name".local) { copyToClipboard(device.deviceName) } }
                                     if showActionCopyID { Button("Copy Device ID".local) { copyToClipboard(device.deviceID) } }
                                     if device.hasBattery && showActionMute {
@@ -861,6 +930,11 @@ struct popover: View {
                                     }
                                 }
                                 .modifier(ManualDeviceReorder(name: allDevices[index].deviceName, devices: $allDevices, dragging: $draggingDeviceName))
+                                if expandedKey == allDevices[index].deviceName {
+                                    deviceDetail(for: allDevices[index])
+                                        .padding(.horizontal, 10)
+                                        .padding(.bottom, 8)
+                                }
                             }
                             if index != allDevices.count-1 { Divider() }
                         }
@@ -951,20 +1025,26 @@ struct popover: View {
             }
         }
         .frame(width: 352)
+        .onChange(of: expandedKey) { _, _ in popoverResizeHandler?() }
         .onAppear { allDevices = allDevice }
         .onReceive(mainTimer) { t in
             // Keeps the Low Power Mode button (issue #129/#117) in sync if it's changed from
             // somewhere other than this button - Control Center, System Settings, etc. - since
             // there's no dedicated notification wired up here; mainTimer already ticks
             // regularly, so piggybacking on it avoids adding a second observer.
-            isLowPowerMode = getLowPowerModeEnabled()
+            let lowPowerNow = getLowPowerModeEnabled()
+            if lowPowerNow != isLowPowerMode { isLowPowerMode = lowPowerNow }
             if !fromDock && menuPopover.isShown {
-                allDevices = AirBatteryModel.getAll()
-                hiddenDevices = AirBatteryModel.getBlackList()
-                hidden = [Int]()
-                hidden2 = [Int]()
+                var newDevices = AirBatteryModel.getAll()
                 let ibStatus = InternalBattery.status
-                if ibStatus.hasBattery { allDevices = insertInternalBattery(into: allDevices, entry: ib2ab(ibStatus)) }
+                if ibStatus.hasBattery { newDevices = insertInternalBattery(into: newDevices, entry: ib2ab(ibStatus)) }
+                let newHiddenDevices = AirBatteryModel.getBlackList()
+                if deviceSignatures(newDevices) != deviceSignatures(allDevices) || newHiddenDevices.map(\.deviceName) != hiddenDevices.map(\.deviceName) {
+                    allDevices = newDevices
+                    hiddenDevices = newHiddenDevices
+                    hidden = [Int]()
+                    hidden2 = [Int]()
+                }
                 if nearCast { allNearcast = getFiles(withExtension: "json", in: ncFolder) }
             }
         }

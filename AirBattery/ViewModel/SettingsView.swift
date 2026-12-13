@@ -104,8 +104,20 @@ struct GeneralView: View {
     // limit-inflation fix earlier - this just surfaces that existing data in the UI instead of
     // only using it internally. nil on a Mac with no battery (Mac mini/Studio/Pro/iMac), so
     // the whole section is hidden in that case rather than showing empty fields.
-    @State private var macBatteryHealth: Double? = nil
-    @State private var macBatteryCycles: Int? = nil
+    @State private var macDeep: InternalBattery?
+
+    func loadMacBattery() {
+        macDeep = InternalBattery.deepStatus ?? InternalFinder().getInternalBattery()
+    }
+
+    @ViewBuilder
+    func macRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.system(size: 13))
+            Spacer()
+            Text(value).font(.system(size: 13)).foregroundColor(.secondary)
+        }.frame(height: 16)
+    }
     
     var body: some View {
         SForm {
@@ -116,10 +128,7 @@ struct GeneralView: View {
                         // conditional battery-health panel below - that panel only renders
                         // once these values are non-nil, so it can never trigger its own
                         // first fetch.
-                        if let b = InternalFinder().getInternalBattery(), b.health != nil {
-                            macBatteryHealth = b.health
-                            macBatteryCycles = b.cycleCount
-                        }
+                        loadMacBattery()
                     }
                     .onChange(of: launchAtLogin) { _, newValue in
                         // Was calling the legacy SMLoginItemSetEnabled directly, hardcoded to
@@ -175,28 +184,59 @@ struct GeneralView: View {
                     SSteper("Alert Threshold (%)", value: $lowBatteryThreshold, min: 5, max: 50)
                 }
             }
-            if let health = macBatteryHealth, let cycles = macBatteryCycles {
+            if let b = macDeep, let health = b.health {
                 SGroupBox(label: "This Mac's Battery") {
-                    // Explicit .font/.frame(height: 16) to force this to match SToggle's row
-                    // sizing exactly (see SToggle in GroupForm.swift) - plain Text() rows here
-                    // were reportedly rendering larger than the rest of the form.
-                    HStack {
-                        Text("Battery Health").font(.system(size: 13))
-                        Spacer()
-                        Text("\(Int(health.rounded()))%").font(.system(size: 13)).foregroundColor(.secondary)
-                    }.frame(height: 16)
+                    macRow("Condition", InternalBattery.batteryHealthCondition(health: health) ?? "—")
                     Divider().opacity(0.5)
-                    HStack {
-                        Text("Cycle Count").font(.system(size: 13))
-                        Spacer()
-                        Text("\(cycles)").font(.system(size: 13)).foregroundColor(.secondary)
-                    }.frame(height: 16)
-                }
-                .onAppear {
-                    // Refresh in case the value changed since the settings window was last opened
-                    if let b = InternalFinder().getInternalBattery(), b.health != nil {
-                        macBatteryHealth = b.health
-                        macBatteryCycles = b.cycleCount
+                    macRow("Battery Health", "\(Int(health.rounded()))%")
+                    if let cycles = b.cycleCount {
+                        Divider().opacity(0.5)
+                        macRow("Cycle Count", "\(cycles)")
+                    }
+                    if let charge = b.rawCurrentCapacity ?? b.remainingCapacity {
+                        Divider().opacity(0.5)
+                        macRow("Charge", "\(charge) mAh")
+                    }
+                    if let full = b.fullChargeCapacity {
+                        Divider().opacity(0.5)
+                        macRow("Full Charge", "\(full) mAh")
+                    }
+                    if let design = b.designCapacity {
+                        Divider().opacity(0.5)
+                        macRow("Design Capacity", "\(design) mAh")
+                    }
+                    if let watts = b.adapterWatts {
+                        Divider().opacity(0.5)
+                        macRow("Adapter", "\(watts) W" + (b.adapterDescription.map { " — \($0)" } ?? ""))
+                    }
+                    if let volts = b.voltage {
+                        Divider().opacity(0.5)
+                        macRow("Voltage", String(format: "%.2f V", volts))
+                    }
+                    if let temp = b.temperature {
+                        Divider().opacity(0.5)
+                        macRow("Temperature", String(format: "%.1f °C", temp))
+                    }
+                    if let mfg = b.manufactureDate {
+                        Divider().opacity(0.5)
+                        macRow("Manufacture Date", mfg.formatted(date: .abbreviated, time: .omitted))
+                    }
+                    if let serial = b.serial {
+                        Divider().opacity(0.5)
+                        HStack {
+                            Text("Serial Number").font(.system(size: 13))
+                            Spacer()
+                            Text(serial.count > 8 ? "\(serial.prefix(4))…\(serial.suffix(4))" : serial).font(.system(size: 13)).foregroundColor(.secondary)
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(serial, forType: .string)
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .help("Copy Serial Number")
+                            .accessibilityLabel("Copy serial number \(serial)")
+                        }.frame(height: 16)
                     }
                 }
             }
@@ -407,12 +447,26 @@ struct DisplayView: View {
     @AppStorage("showActionMute") var showActionMute = true
     @AppStorage("showActionHide") var showActionHide = true
     @AppStorage("deviceSortOrder") var deviceSortOrder = "default"
+    @AppStorage("highlightedDevice") var highlightedDevice = ""
+    @State private var pinnedNames: [String] = []
     @State private var levelList = [95, 90, 80, 70, 60, 50, 40, 30, 20, 10]
     
     var body: some View {
         SForm {
             SGroupBox(label: "Menu Bar") {
                 SToggle("Colorful Battery Icon", isOn: $colorfulBattery)
+                Divider().opacity(0.5)
+                SPicker("Highlighted Device", selection: $highlightedDevice) {
+                    Text("None").tag("")
+                    ForEach(pinnedNames, id: \.self) { name in
+                        Text(name == "@MacInternalBattery" ? (ud.string(forKey: "deviceName") ?? "This Mac") : name).tag(name)
+                    }
+                }
+                .onAppear {
+                    pinnedNames = ud.stringArray(forKey: "pinnedList") ?? []
+                    if !highlightedDevice.isEmpty && !pinnedNames.contains(highlightedDevice) { highlightedDevice = "" }
+                }
+                .onChange(of: highlightedDevice) { _, _ in refeshPinnedBar() }
                 Divider().opacity(0.5)
                 SPicker("Battery Icon Style", selection: $iosBatteryStyle) {
                     Text("macOS").tag(false)
