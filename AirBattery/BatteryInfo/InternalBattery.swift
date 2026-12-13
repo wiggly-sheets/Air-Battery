@@ -8,7 +8,7 @@
 import Foundation
 import IOKit.ps
 
-struct iBattery {
+struct iBattery: Equatable {
     var hasBattery: Bool
     var isCharging: Bool
     var isCharged: Bool
@@ -16,6 +16,23 @@ struct iBattery {
     var timeLeft: String
     var batteryLevel: Int
     var lowPower: Bool = false
+    // Deep fields populated by getPowerState() from the full InternalBattery read.
+    // All defaulted so existing memberwise call sites keep compiling unchanged.
+    var health: Double? = nil
+    var cycleCount: Int? = nil
+    var designCapacity: Int? = nil
+    var rawMaxCapacity: Int? = nil
+    var rawCurrentCapacity: Int? = nil
+    var fullChargeCapacity: Int? = nil
+    var remainingCapacity: Int? = nil
+    var serial: String? = nil
+    var adapterWatts: Int? = nil
+    var systemLoadWatts: Double? = nil
+    var watts: Double? = nil
+    var voltage: Double? = nil
+    var temperature: Double? = nil
+    var manufacturer: String? = nil
+    var manufactureDate: Date? = nil
 }
 
 class InternalBattery {
@@ -36,6 +53,23 @@ class InternalBattery {
         }
     }
     
+    // Last full read, populated by getBatteryData() on every getInternalBattery() call.
+    // Settings reads this instead of spawning a second IOKit pass on appear.
+    private static let deepLock = NSLock()
+    private static var _deepStatus: InternalBattery?
+    static var deepStatus: InternalBattery? {
+        get {
+            deepLock.lock()
+            defer { deepLock.unlock() }
+            return _deepStatus
+        }
+        set {
+            deepLock.lock()
+            _deepStatus = newValue
+            deepLock.unlock()
+        }
+    }
+
     var name: String?
     var timeToFull: Int?
     var timeToEmpty: Int?
@@ -62,11 +96,50 @@ class InternalBattery {
     var voltage: Double?
     var watts: Double?
     var temperature: Double?
+    var serial: String?
+    var rawCurrentCapacity: Int?
+    var nominalChargeCapacity: Int?
+    var fullChargeCapacity: Int?
+    var remainingCapacity: Int?
+    var instantAmperage: Int?
+    var adapterWatts: Int?
+    var adapterDescription: String?
+    var adapterVoltage: Int?
+    var telemetryBatteryWatts: Double?
+    var systemLoadWatts: Double?
+
+    static func batteryHealthCondition(health: Double?) -> String? {
+        guard let health else { return nil }
+        if health >= 80 { return "Good" }
+        if health >= 60 { return "Service Recommended" }
+        return "Replace Soon"
+    }
+
+    static func parseAdapterWatts(_ dict: [String: Any]) -> Int? {
+        guard let watts = (dict["Watts"] as? NSNumber)?.intValue, watts > 0 else { return nil }
+        return watts
+    }
+
+    static func adapterWatts(from value: Any?) -> Int? {
+        if let dict = value as? [String: Any] { return parseAdapterWatts(dict) }
+        if let array = value as? [Any], let first = array.first as? [String: Any] { return parseAdapterWatts(first) }
+        return nil
+    }
+
+    static func milliwattsToWatts(_ value: Double?) -> Double? {
+        value.map { $0 / 1000.0 }
+    }
+
+    static func nestedInt(_ dict: [String: Any]?, _ key: String) -> Int? {
+        guard let dict else { return nil }
+        if let number = dict[key] as? NSNumber { return number.intValue }
+        return dict[key] as? Int
+    }
 
     var charge: Double? {
         get {
             if let current = self.currentCapacity,
-               let max = self.maxCapacity {
+               let max = self.maxCapacity, max > 0 {
                 return (Double(current) / Double(max)) * 100.0
             }
             return nil
@@ -78,7 +151,7 @@ class InternalBattery {
             // Uses rawMaxCapacity (raw mAh), not maxCapacity (which can be percentage-based -
             // see the comment on rawMaxCapacity's declaration above) so this ratio is actually
             // comparing like units to designCapacity.
-            if let design = self.designCapacity,
+            if let design = self.designCapacity, design > 0,
                let current = self.rawMaxCapacity {
                 return (Double(current) / Double(design)) * 100.0
             }
@@ -191,6 +264,8 @@ class InternalFinder {
 
             battery.timeToEmpty = (info[kIOPSTimeToEmptyKey] as? NSNumber)?.intValue
             battery.timeToFull = (info[kIOPSTimeToFullChargeKey] as? NSNumber)?.intValue
+            if let t = battery.timeToEmpty, t < 0 || t == 65535 { battery.timeToEmpty = nil }
+            if let t = battery.timeToFull, t < 0 || t == 65535 { battery.timeToFull = nil }
 
             // Prefer the capacity pair from this power-source description over the raw
             // AppleSmartBattery registry properties fetched below. This is the same pair
@@ -253,6 +328,32 @@ class InternalFinder {
         battery.manufacturer = self.getStringValue("Manufacturer" as CFString)
         battery.manufactureDate = self.getManufactureDate()
 
+        // Deep fields for Settings detail rows. Every key is optional-chained: Apple Silicon
+        // lacks Temperature/Manufacturer/ManufactureDate, Intel may lack the telemetry and
+        // nested BatteryData shapes. Nil simply hides the row.
+        battery.serial = self.getStringValue("Serial" as CFString)
+        let batteryData = self.getDictValue("BatteryData" as CFString)
+        battery.rawCurrentCapacity = InternalBattery.nestedInt(batteryData, "AppleRawCurrentCapacity") ?? self.getIntValue("AppleRawCurrentCapacity" as CFString)
+        battery.nominalChargeCapacity = InternalBattery.nestedInt(batteryData, "NominalChargeCapacity")
+        battery.remainingCapacity = InternalBattery.nestedInt(batteryData, "RemainingCapacity")
+        battery.fullChargeCapacity = InternalBattery.nestedInt(batteryData, "FullChargeCapacity") ?? battery.rawMaxCapacity
+        battery.instantAmperage = self.getIntValue("InstantAmperage" as CFString)
+        if let adapterDetails = self.getDictValue("AdapterDetails" as CFString) {
+            battery.adapterWatts = InternalBattery.parseAdapterWatts(adapterDetails)
+            battery.adapterDescription = adapterDetails["Description"] as? String
+            battery.adapterVoltage = InternalBattery.nestedInt(adapterDetails, "AdapterVoltage")
+        }
+        if battery.adapterWatts == nil {
+            battery.adapterWatts = InternalBattery.adapterWatts(from: self.getAnyValue("AppleRawAdapterDetails" as CFString))
+        }
+        if battery.adapterWatts == nil, let adapterInfo = self.getIntValue("AdapterInfo" as CFString), adapterInfo > 0 {
+            battery.adapterWatts = adapterInfo
+        }
+        if let telemetry = self.getDictValue("PowerTelemetryData" as CFString) {
+            battery.systemLoadWatts = InternalBattery.milliwattsToWatts((telemetry["SystemLoad"] as? NSNumber)?.doubleValue)
+            battery.telemetryBatteryWatts = InternalBattery.milliwattsToWatts((telemetry["BatteryPower"] as? NSNumber)?.doubleValue)
+        }
+
         if let amperage = battery.amperage,
            let volts = battery.voltage, let isCharging = battery.isCharging {
             let factor: CGFloat = isCharging ? 1 : -1
@@ -261,6 +362,7 @@ class InternalFinder {
             battery.watts = Double(watts)
         }
 
+        InternalBattery.deepStatus = battery
         return battery
     }
 
@@ -283,6 +385,20 @@ class InternalFinder {
             }
         }
 
+        return nil
+    }
+
+    fileprivate func getDictValue(_ identifier: CFString) -> [String: Any]? {
+        if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, identifier, kCFAllocatorDefault, 0) {
+            return value.takeRetainedValue() as? [String: Any]
+        }
+        return nil
+    }
+
+    fileprivate func getAnyValue(_ identifier: CFString) -> Any? {
+        if let value = IORegistryEntryCreateCFProperty(self.serviceInternal, identifier, kCFAllocatorDefault, 0) {
+            return value.takeRetainedValue()
+        }
         return nil
     }
 

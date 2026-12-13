@@ -37,7 +37,7 @@ class MultipeerService: ObservableObject {
                 switch message.command {
                 case "resend":
                     var allDevices = AirBatteryModel.getAll()
-                    allDevices.insert(ib2ab(InternalBattery.status), at: 0)
+                    if InternalBattery.status.hasBattery { allDevices.insert(ib2ab(InternalBattery.status), at: 0) }
                     do {
                         let jsonData = try JSONEncoder().encode(allDevices)
                         guard let jsonString = String(data: jsonData, encoding: .utf8) else { return }
@@ -95,7 +95,7 @@ class MultipeerService: ObservableObject {
                         if let jsonData = jsonString.data(using: .utf8) {
                             let sender = message.sender.replacingOccurrences(of: "/", with: "_")
                             let url = ncFolder.appendingPathComponent("\(sender).json")
-                            try? jsonData.write(to: url)
+                            try? jsonData.write(to: url, options: .atomic)
                         } else {
                             print("Failed to convert JSON string to Data.")
                         }
@@ -159,7 +159,7 @@ class MultipeerService: ObservableObject {
     
     func createInfo(type: Int = 0, title: String, info: String, atta: String = "") -> NCMessage? {
         do {
-            let error = NCNotification(type: 0, title: title, info: info, atta: atta)
+            let error = NCNotification(type: type, title: title, info: info, atta: atta)
             let jsonData = try JSONEncoder().encode(error)
             guard let jsonString = String(data: jsonData, encoding: .utf8) else { return nil }
             guard let data = encryptString(jsonString, password: self.ncGroupID) else { return nil }

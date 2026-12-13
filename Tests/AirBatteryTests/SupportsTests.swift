@@ -392,3 +392,55 @@ struct IB2ABTests {
         #expect(ib2ab(ib).deviceName == "Mac")
     }
 }
+
+@Suite("Internal battery deep fields")
+struct InternalBatteryDeepTests {
+    @Test("condition bands from health percent", arguments: [
+        (100.0, "Good"), (80.0, "Good"), (79.9, "Service Recommended"),
+        (60.0, "Service Recommended"), (59.9, "Replace Soon"), (0.0, "Replace Soon"),
+    ])
+    func condition(_ health: Double, _ expected: String) {
+        #expect(InternalBattery.batteryHealthCondition(health: health) == expected)
+    }
+
+    @Test("condition is nil without health")
+    func conditionNil() {
+        #expect(InternalBattery.batteryHealthCondition(health: nil) == nil)
+    }
+
+    @Test("adapter watts parse from dict, array, and reject zero")
+    func adapterWatts() {
+        #expect(InternalBattery.parseAdapterWatts(["Watts": 67]) == 67)
+        #expect(InternalBattery.parseAdapterWatts(["Watts": 0]) == nil)
+        #expect(InternalBattery.parseAdapterWatts(["Other": 1]) == nil)
+        #expect(InternalBattery.adapterWatts(from: [["Watts": 45]]) == 45)
+        #expect(InternalBattery.adapterWatts(from: nil) == nil)
+    }
+
+    @Test("milliwatts convert to watts")
+    func milliwatts() {
+        #expect(InternalBattery.milliwattsToWatts(21566) == 21.566)
+        #expect(InternalBattery.milliwattsToWatts(nil) == nil)
+    }
+
+    @Test("charge and health are nil instead of dividing by zero")
+    func divideByZero() {
+        let battery = InternalBattery()
+        battery.currentCapacity = 100
+        battery.maxCapacity = 0
+        #expect(battery.charge == nil)
+        battery.designCapacity = 0
+        battery.rawMaxCapacity = 100
+        #expect(battery.health == nil)
+    }
+
+    @Test("iBattery deep fields default to nil")
+    func iBatteryDefaults() {
+        let ib = iBattery(hasBattery: true, isCharging: false, isCharged: false, acPowered: true, timeLeft: "", batteryLevel: 50)
+        #expect(ib.health == nil)
+        #expect(ib.serial == nil)
+        var changed = ib
+        changed.batteryLevel = 51
+        #expect(ib != changed)
+    }
+}

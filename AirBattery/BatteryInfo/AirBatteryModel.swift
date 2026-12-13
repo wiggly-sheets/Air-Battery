@@ -123,15 +123,29 @@ class AirBatteryModel {
         // atomic (on top of Devices itself now being individually lock-protected), so
         // concurrent updates from different subsystems queue up safely instead of racing or
         // silently dropping.
+        var unchanged = false
         mutateDevices { devices in
-            //self.Devices.removeAll(where: {blockedItems.contains($0.deviceName)})
             if let index = devices.firstIndex(where: { $0.deviceName == device.deviceName }) {
+                let existing = devices[index]
+                unchanged = existing.batteryLevel == device.batteryLevel
+                    && existing.isCharging == device.isCharging
+                    && existing.isCharged == device.isCharged
+                    && existing.acPowered == device.acPowered
+                    && existing.lowPower == device.lowPower
+                    && existing.isPaused == device.isPaused
+                    && existing.isHidden == device.isHidden
+                    && existing.hasBattery == device.hasBattery
+                    && existing.deviceType == device.deviceType
+                    && existing.deviceModel == device.deviceModel
+                    && existing.parentName == device.parentName
+                    && existing.deviceID == device.deviceID
                 devices[index] = device
             } else {
                 devices.append(device)
             }
         }
-        checkLowBattery(device)
+        if !unchanged { checkLowBattery(device) }
+        BatteryHistoryStore.shared.record(deviceName: device.deviceName, level: device.batteryLevel, charging: device.isCharging != 0 || device.isCharged, acPowered: device.acPowered)
     }
 
     // New: low-battery notification. Reuses the existing createNotification() helper
@@ -424,4 +438,188 @@ class AirBatteryModel {
         }
         return false
     }
+}
+
+extension AirBatteryModel {
+    static func getHistoryURL() -> URL {
+        let fm = FileManager.default
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        if Bundle.main.bundleIdentifier == key {
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? home.appendingPathComponent("Documents")
+            return docs.appendingPathComponent("history.json")
+        }
+        let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first ?? home.appendingPathComponent("Library")
+        return library.appendingPathComponent("Containers").appendingPathComponent(key).appendingPathComponent("Data").appendingPathComponent("Documents").appendingPathComponent("history.json")
+    }
+}
+
+struct HistorySample: Codable, Equatable {
+    var t: Double
+    var level: Int
+    var charging: Bool
+    var acPowered: Bool
+    var watts: Double?
+}
+
+private struct BatteryHistoryFile: Codable {
+    var version: Int = 1
+    var devices: [String: [HistorySample]] = [:]
+}
+
+// Append-only charge history, one JSON file next to the widget's data.json.
+// Writes are coalesced (>=60s apart, atomic); record() only mutates memory plus an
+// occasional flush, so the 1 Hz internal-battery path and every updateDevice call
+// stay cheap. Derived values (last full, charge rate, average watts) are computed
+// from samples on read, never stored.
+final class BatteryHistoryStore {
+    static let shared = BatteryHistoryStore(url: AirBatteryModel.getHistoryURL())
+
+    let url: URL
+    private let lock = NSLock()
+    private var file: BatteryHistoryFile?
+    private var dirty = false
+    private var lastFlush = Date()
+    static let retention: Double = 30 * 24 * 3600
+    static let maxSamples = 10000
+    static let flushInterval: Double = 60
+    static let recordInterval: Double = 15 * 60
+
+    init(url: URL) {
+        self.url = url
+        load()
+    }
+
+    private func backupAside() {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let dest = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bak-\(stamp)")
+        try? FileManager.default.moveItem(at: url, to: dest)
+    }
+
+    private func load() {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            file = BatteryHistoryFile()
+            return
+        }
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(BatteryHistoryFile.self, from: data),
+              decoded.version == 1 else {
+            backupAside()
+            file = BatteryHistoryFile()
+            return
+        }
+        file = decoded
+        pruneLocked(now: Date().timeIntervalSince1970)
+    }
+
+    private func ensureLoadedLocked() {
+        if file == nil { file = BatteryHistoryFile() }
+    }
+
+    private func pruneLocked(now: Double) {
+        guard file != nil else { return }
+        let cutoff = now - Self.retention
+        for (name, samples) in file!.devices {
+            var kept = samples.filter { $0.t >= cutoff }
+            if kept.count > Self.maxSamples { kept.removeFirst(kept.count - Self.maxSamples) }
+            file!.devices[name] = kept
+        }
+    }
+
+    func samples(for deviceName: String) -> [HistorySample] {
+        lock.lock()
+        defer { lock.unlock() }
+        ensureLoadedLocked()
+        return file!.devices[deviceName] ?? []
+    }
+
+    func record(deviceName: String, level: Int, charging: Bool, acPowered: Bool, watts: Double? = nil, at: Double = Date().timeIntervalSince1970) {
+        lock.lock()
+        ensureLoadedLocked()
+        if var list = file!.devices[deviceName], let last = list.last {
+            let wattsChanged: Bool
+            if let a = watts, let b = last.watts { wattsChanged = abs(a - b) > 2 } else { wattsChanged = false }
+            let changed = level != last.level || charging != last.charging || acPowered != last.acPowered || at - last.t >= Self.recordInterval || wattsChanged
+            if changed {
+                list.append(HistorySample(t: at, level: level, charging: charging, acPowered: acPowered, watts: watts))
+                if list.count > Self.maxSamples { list.removeFirst(list.count - Self.maxSamples) }
+                file!.devices[deviceName] = list
+                dirty = true
+            }
+        } else {
+            file!.devices[deviceName] = [HistorySample(t: at, level: level, charging: charging, acPowered: acPowered, watts: watts)]
+            dirty = true
+        }
+        let shouldFlush = dirty && Date().timeIntervalSince1970 - lastFlush.timeIntervalSince1970 >= Self.flushInterval
+        lock.unlock()
+        if shouldFlush { flush() }
+    }
+
+    func flush() {
+        lock.lock()
+        ensureLoadedLocked()
+        pruneLocked(now: Date().timeIntervalSince1970)
+        guard dirty else { lock.unlock(); return }
+        let snapshot = file!
+        dirty = false
+        lastFlush = Date()
+        lock.unlock()
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func lastFullAt(_ samples: [HistorySample]) -> Double? {
+        samples.last(where: { $0.level >= 100 })?.t
+    }
+
+    static func lastChargeStart(_ samples: [HistorySample]) -> Double? {
+        var prev: HistorySample?
+        var result: Double?
+        for sample in samples {
+            if let prev, !prev.charging && sample.charging { result = sample.t }
+            prev = sample
+        }
+        return result
+    }
+
+    static func lastChargeEnd(_ samples: [HistorySample]) -> Double? {
+        var prev: HistorySample?
+        var result: Double?
+        for sample in samples {
+            if let prev, prev.charging && !sample.charging { result = sample.t }
+            prev = sample
+        }
+        return result
+    }
+
+    static func ratePercentPerHour(_ samples: [HistorySample]) -> Double? {
+        guard let last = samples.last, samples.count >= 2 else { return nil }
+        var first = last
+        for sample in samples.reversed() {
+            if sample.charging != last.charging { break }
+            first = sample
+        }
+        let dt = last.t - first.t
+        guard dt > 60 else { return nil }
+        return Double(last.level - first.level) / (dt / 3600)
+    }
+
+    static func averageWatts(_ samples: [HistorySample]) -> Double? {
+        let values = samples.compactMap { $0.watts }
+        guard !values.isEmpty else { return nil }
+        return values.reduce(0, +) / Double(values.count)
+    }
+}
+
+func downsampledHistory(_ samples: [HistorySample], maxCount: Int = 500) -> [HistorySample] {
+    guard maxCount >= 2, samples.count > maxCount else { return samples }
+    let stride = Double(samples.count - 1) / Double(maxCount - 1)
+    var result: [HistorySample] = []
+    result.reserveCapacity(maxCount)
+    for i in 0..<maxCount {
+        result.append(samples[Int((Double(i) * stride).rounded())])
+    }
+    result[0] = samples[0]
+    result[maxCount - 1] = samples[samples.count - 1]
+    return result
 }

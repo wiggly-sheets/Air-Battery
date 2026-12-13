@@ -236,6 +236,7 @@ func batteryAlert() {
                 let title = "Low Battery".local
                 let body = String(format: "\"%@\" remaining battery %d%%".local, device.deviceName, device.batteryLevel)
                 createNotification(title: title, message: body, alertSound: alert.lowSound, delay: true, info: device.deviceName)
+                lowPowerNoteDelay[device.deviceName] = now.timeIntervalSince1970 + 1800
                 if nearCast {
                     if let info = netcastService.createInfo(title: title, info: body) { netcastService.sendMessage(info) }
                 }
@@ -245,6 +246,7 @@ func batteryAlert() {
                 let title = "Fully Charged".local
                 let body = String(format: "\"%@\" battery has reached %d%%".local, device.deviceName, device.batteryLevel)
                 createNotification(title: title, message: body, alertSound: alert.fullSound, delay: true, info: device.deviceName)
+                lowPowerNoteDelay[device.deviceName] = now.timeIntervalSince1970 + 1800
                 if nearCast {
                     if let info = netcastService.createInfo(title: title, info: body) { netcastService.sendMessage(info) }
                 }

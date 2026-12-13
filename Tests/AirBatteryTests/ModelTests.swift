@@ -409,3 +409,124 @@ struct InternalBatteryTests {
         battery.isCharging = false
         #expect(battery.timeRemaining == 5)
     }}
+
+@Suite("Battery history store")
+struct BatteryHistoryTests {
+    private func tempURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("airbattery-history-\(UUID().uuidString).json")
+    }
+
+    private func sample(_ t: Double, _ level: Int, charging: Bool = false, ac: Bool = false, watts: Double? = nil) -> HistorySample {
+        HistorySample(t: t, level: level, charging: charging, acPowered: ac, watts: watts)
+    }
+
+    @Test("records first sample and dedupes unchanged readings")
+    func dedupe() {
+        let store = BatteryHistoryStore(url: tempURL())
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: 1000)
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: 1100)
+        #expect(store.samples(for: "Mac").count == 1)
+        store.record(deviceName: "Mac", level: 89, charging: false, acPowered: false, at: 1200)
+        #expect(store.samples(for: "Mac").count == 2)
+        store.record(deviceName: "Mac", level: 89, charging: true, acPowered: false, at: 1300)
+        #expect(store.samples(for: "Mac").count == 3)
+    }
+
+    @Test("records again after 15 minutes of unchanged readings")
+    func periodic() {
+        let store = BatteryHistoryStore(url: tempURL())
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: 0)
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: 899)
+        #expect(store.samples(for: "Mac").count == 1)
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: 900)
+        #expect(store.samples(for: "Mac").count == 2)
+    }
+
+    @Test("records when watts move more than 2W")
+    func wattsDelta() {
+        let store = BatteryHistoryStore(url: tempURL())
+        store.record(deviceName: "Mac", level: 90, charging: true, acPowered: true, watts: 10, at: 0)
+        store.record(deviceName: "Mac", level: 90, charging: true, acPowered: true, watts: 11, at: 60)
+        #expect(store.samples(for: "Mac").count == 1)
+        store.record(deviceName: "Mac", level: 90, charging: true, acPowered: true, watts: 13, at: 120)
+        #expect(store.samples(for: "Mac").count == 2)
+    }
+
+    @Test("flush persists samples that a fresh store reloads")
+    func roundTrip() {
+        let url = tempURL()
+        let store = BatteryHistoryStore(url: url)
+        let now = Date().timeIntervalSince1970
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: now - 3600)
+        store.record(deviceName: "Mac", level: 100, charging: true, acPowered: true, at: now)
+        store.flush()
+        let reloaded = BatteryHistoryStore(url: url)
+        #expect(reloaded.samples(for: "Mac") == store.samples(for: "Mac"))
+    }
+
+    @Test("prunes samples older than 30 days on load")
+    func prune() {
+        let url = tempURL()
+        let store = BatteryHistoryStore(url: url)
+        let now = Date().timeIntervalSince1970
+        store.record(deviceName: "Mac", level: 90, charging: false, acPowered: false, at: now - 31 * 24 * 3600)
+        store.record(deviceName: "Mac", level: 89, charging: false, acPowered: false, at: now - 3600)
+        store.flush()
+        let reloaded = BatteryHistoryStore(url: url)
+        #expect(reloaded.samples(for: "Mac").map(\.level) == [89])
+    }
+
+    @Test("corrupt history file is backed aside and starts empty")
+    func corrupt() throws {
+        let url = tempURL()
+        try Data("not json".utf8).write(to: url)
+        let store = BatteryHistoryStore(url: url)
+        #expect(store.samples(for: "Mac").isEmpty)
+        let dir = url.deletingLastPathComponent()
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix(url.lastPathComponent + ".bak-") }
+        #expect(!backups.isEmpty)
+    }
+
+    @Test("unknown history version is backed aside and starts empty")
+    func unknownVersion() throws {
+        let url = tempURL()
+        try Data(#"{"version":99,"devices":{}}"#.utf8).write(to: url)
+        let store = BatteryHistoryStore(url: url)
+        #expect(store.samples(for: "Mac").isEmpty)
+        #expect(FileManager.default.fileExists(atPath: url.path) == false)
+    }
+
+    @Test("derived values read charge events and rate from the trailing run")
+    func derived() {
+        let samples = [
+            sample(0, 80), sample(3600, 70),
+            sample(7200, 70, charging: true), sample(10800, 85, charging: true),
+            sample(14400, 100, charging: true),
+        ]
+        #expect(BatteryHistoryStore.lastFullAt(samples) == 14400)
+        #expect(BatteryHistoryStore.lastChargeStart(samples) == 7200)
+        #expect(BatteryHistoryStore.lastChargeEnd(samples) == nil)
+        #expect(BatteryHistoryStore.ratePercentPerHour(samples) == 15.0)
+        #expect(BatteryHistoryStore.averageWatts([sample(0, 50, watts: 10), sample(60, 50, watts: 20)]) == 15)
+        #expect(BatteryHistoryStore.averageWatts(samples) == nil)
+    }
+
+    @Test("downsample keeps endpoints and caps count")
+    func downsample() {
+        let samples = (0..<1000).map { sample(Double($0), $0 % 101) }
+        let out = downsampledHistory(samples, maxCount: 500)
+        #expect(out.count == 500)
+        #expect(out.first == samples.first)
+        #expect(out.last == samples.last)
+        #expect(downsampledHistory(samples, maxCount: 2000).count == 1000)
+    }
+
+    @Test("caps samples per device at 10000")
+    func cap() {
+        let store = BatteryHistoryStore(url: tempURL())
+        for i in 0..<(BatteryHistoryStore.maxSamples + 5) {
+            store.record(deviceName: "Mac", level: i % 2, charging: false, acPowered: false, at: Double(i) * 10)
+        }
+        #expect(store.samples(for: "Mac").count == BatteryHistoryStore.maxSamples)
+    }
+}
