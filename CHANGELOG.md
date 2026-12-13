@@ -5,6 +5,13 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+### Changed
+
+- Device row actions are now reachable by keyboard, VoiceOver and right-click (context menu), with tooltips on every icon button. Copying a device name or ID no longer shows a modal confirmation.
+- The popover no longer shows fake close/minimize traffic-light buttons; it closes by clicking outside, and Quit is in the Dock menu.
+- Settings opens with Command-Comma, its window title is simply "Settings", and it can grow taller than 440pt. Settings info icons now show a tooltip instead of a modal sheet.
+- Row highlights use concentric corners, the popover border follows the appearance instead of a fixed white gradient, and the popover falls back to a solid background when Reduce Transparency is on. An empty popover now shows a proper empty state.
+
 ## [1.6.9] - 2026-12-08
 
 ### Fixed
