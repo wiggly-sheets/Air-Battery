@@ -17,6 +17,21 @@ class IDeviceBattery {
     @AppStorage("readPencil") var readPencil = false
     @AppStorage("readIDevice") var readIDevice = true
     @AppStorage("updateInterval") var updateInterval = 1
+    @AppStorage("ideviceRefreshIPhone") var refreshIPhone = 1
+    @AppStorage("ideviceRefreshIPad") var refreshIPad = 1
+    @AppStorage("ideviceRefreshWatch") var refreshWatch = 1
+
+    /// Per-type poll interval in seconds. The per-type minutes can only extend the
+    /// global update interval, never shorten it, so defaults match the old behavior.
+    func refreshIntervalSeconds(for type: String) -> Double {
+        let minutes: Int
+        switch type {
+        case "iPad": minutes = refreshIPad
+        case "Watch": minutes = refreshWatch
+        default: minutes = refreshIPhone
+        }
+        return Double(max(minutes, updateInterval)) * 60
+    }
 
     func startScan() {
         // Fixes issue #91 (iPad battery not showing, especially after restarting the app):
@@ -94,8 +109,10 @@ class IDeviceBattery {
         if let result = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/idevice_id", arguments: ["-n"], timeout: 10) {
             for id in result.components(separatedBy: .newlines).filter({ !$0.isEmpty }) {
                 if let d = AirBatteryModel.getByID(id) {
-                    if (Double(Date().timeIntervalSince1970) - d.lastUpdate) > Double(60 * updateInterval) { writeBatteryInfo(id, "-n") }
-                    getPencil(d: d, type: "-n")
+                    if idevicePollDue(lastUpdate: d.lastUpdate, now: Date().timeIntervalSince1970, intervalSeconds: refreshIntervalSeconds(for: d.deviceType)) {
+                        writeBatteryInfo(id, "-n")
+                        getPencil(d: d, type: "-n")
+                    }
                 } else {
                     // Was: only called writeBatteryInfo() here and never checked for a Pencil
                     // on this same pass. For a brand-new device (this is the first time
@@ -115,8 +132,10 @@ class IDeviceBattery {
         if let result = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/idevice_id", arguments: ["-l"], timeout: 5) {
             for id in result.components(separatedBy: .newlines).filter({ !$0.isEmpty }) {
                 if let d = AirBatteryModel.getByID(id) {
-                    if (Double(Date().timeIntervalSince1970) - d.lastUpdate) > Double(60 * updateInterval) { writeBatteryInfo(id, "") }
-                    getPencil(d: d)
+                    if idevicePollDue(lastUpdate: d.lastUpdate, now: Date().timeIntervalSince1970, intervalSeconds: refreshIntervalSeconds(for: d.deviceType)) {
+                        writeBatteryInfo(id, "")
+                        getPencil(d: d)
+                    }
                 } else {
                     writeBatteryInfo(id, "")
                     if let newD = AirBatteryModel.getByID(id) { getPencil(d: newD) }

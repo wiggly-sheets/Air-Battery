@@ -11,6 +11,7 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 - The built-in battery now records charge history (level, charging state and, on this Mac, watts). Every device row has a chevron that expands charge history: a chart of level over time plus last full charge, last charge start/end, charge rate and average draw.
 - Any pinned device can be highlighted in the menu bar: it stays in full color even when Colorful Battery Icon is off, and the built-in Mac battery shows in the menu bar when highlighted even if it is not pinned. Set it from the device right-click menu or Settings > Display > Highlighted Device.
 - Settings > General shows the full built-in battery picture: condition, health, cycle count, current/full/design capacity in mAh, adapter wattage, voltage, temperature and manufacture date when the hardware reports them, and the battery serial number with a copy button.
+- iPhone, iPad and Apple Watch can each refresh on their own interval (1, 5, 15 or 30 minutes) in Settings > Scanner, so a rarely-checked iPad is polled far less often and drains less battery. The Apple Pencil follows the iPad interval.
 
 ### Changed
 - Device row actions are now reachable by keyboard, VoiceOver and right-click (context menu), with tooltips on every icon button. Copying a device name or ID no longer shows a modal confirmation.

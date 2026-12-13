@@ -444,3 +444,13 @@ struct InternalBatteryDeepTests {
         #expect(ib != changed)
     }
 }
+
+@Suite struct IDevicePollTests {
+    @Test("iDevice poll due boundaries")
+    func pollDue() {
+        #expect(idevicePollDue(lastUpdate: 100, now: 160, intervalSeconds: 60))
+        #expect(!idevicePollDue(lastUpdate: 100, now: 159, intervalSeconds: 60))
+        #expect(idevicePollDue(lastUpdate: 100, now: 100, intervalSeconds: 0))
+        #expect(!idevicePollDue(lastUpdate: 100, now: 1000, intervalSeconds: 901))
+    }
+}

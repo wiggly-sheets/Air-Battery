@@ -285,6 +285,9 @@ struct NearbilityView: View {
     @AppStorage("readBLEDevice") var readBLEDevice = false
     @AppStorage("readPencil") var readPencil = false
     @AppStorage("readIDevice") var readIDevice = true
+    @AppStorage("ideviceRefreshIPhone") var ideviceRefreshIPhone = 1
+    @AppStorage("ideviceRefreshIPad") var ideviceRefreshIPad = 1
+    @AppStorage("ideviceRefreshWatch") var ideviceRefreshWatch = 1
     @AppStorage("readBTHID") var readBTHID = true
     @AppStorage("updateInterval") var updateInterval = 1
     @AppStorage("twsMerge") var twsMerge = 5
@@ -294,6 +297,27 @@ struct NearbilityView: View {
         SForm {
             SGroupBox(label: "Scanner") {
                 SToggle("Discover iOS devices via Network", isOn: $readIDevice, tips: "Scan your iPhone / iPad / Apple Watch / VisionPro and other iDevices in your local network.")
+                Divider().opacity(0.5)
+                SPicker("iPhone Refresh", selection: $ideviceRefreshIPhone) {
+                    Text("Every 1 min").tag(1)
+                    Text("Every 5 min").tag(5)
+                    Text("Every 15 min").tag(15)
+                    Text("Every 30 min").tag(30)
+                }
+                Divider().opacity(0.5)
+                SPicker("iPad Refresh", selection: $ideviceRefreshIPad) {
+                    Text("Every 1 min").tag(1)
+                    Text("Every 5 min").tag(5)
+                    Text("Every 15 min").tag(15)
+                    Text("Every 30 min").tag(30)
+                }
+                Divider().opacity(0.5)
+                SPicker("Apple Watch Refresh", selection: $ideviceRefreshWatch) {
+                    Text("Every 1 min").tag(1)
+                    Text("Every 5 min").tag(5)
+                    Text("Every 15 min").tag(15)
+                    Text("Every 30 min").tag(30)
+                }
                 Divider().opacity(0.5)
                 SToggle("Discover iOS devices via Bluetooth", isOn: $ideviceOverBLE, tips: "Scan your iPhone and iPad (Cellular) via Bluetooth.")
                 Divider().opacity(0.5)
