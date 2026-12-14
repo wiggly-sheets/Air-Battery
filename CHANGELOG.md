@@ -14,6 +14,7 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 - iPhone, iPad and Apple Watch can each refresh on their own interval (1, 5, 15 or 30 minutes) in Settings > Scanner, so a rarely-checked iPad is polled far less often and drains less battery. The Apple Pencil follows the iPad interval.
 
 ### Changed
+- The Xcode project is now generated from `project.yml` with XcodeGen. Edit the spec and run `make project`; the generated project is committed so CI needs no extra tool.
 - Device row actions are now reachable by keyboard, VoiceOver and right-click (context menu), with tooltips on every icon button. Copying a device name or ID no longer shows a modal confirmation.
 - The popover no longer shows fake close/minimize traffic-light buttons; it closes by clicking outside, and Quit is in the Dock menu.
 - Settings opens with Command-Comma, its window title is simply "Settings", and it can grow taller than 440pt. Settings info icons now show a tooltip instead of a modal sheet.

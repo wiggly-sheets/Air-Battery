@@ -152,7 +152,10 @@ make release-artifacts VERSION=1.6.9 # both disk images and checksums.txt
 make verify VERSION=1.6.9           # version, architecture, bundles, signature
 make release VERSION=1.6.9          # bump, test, build, verify, commit, tag
 make install                        # host-architecture app into ~/Applications
+make project                        # regenerate the Xcode project from project.yml (XcodeGen)
 ```
+
+`AirBattery.xcodeproj` is generated from `project.yml` with XcodeGen. The generated project is committed, so normal builds need no extra tool. Edit the spec, run `make project`, and commit both. XcodeGen is required only to regenerate: `brew install xcodegen`.
 
 `make release` never pushes. Push the branch and the tag yourself; the tag is what starts the release workflow.
 

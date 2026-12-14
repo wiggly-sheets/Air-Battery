@@ -71,7 +71,7 @@ endif
 
 .PHONY: help build test unit-test selftest comptest verify app app-arm app-intel app-universal \
 	dmg dmg-arm dmg-intel dmg-universal \
-	release-artifacts release-notes release install run clean
+	release-artifacts release-notes release install run clean project
 
 .DEFAULT_GOAL := help
 
@@ -81,6 +81,7 @@ help:
 		'' \
 		'  help                 List every target (default).' \
 		'  build                Build the Debug app.' \
+		'  project              Regenerate the Xcode project from project.yml (XcodeGen).' \
 		'  test                 Run the unit tests and the changelog check.' \
 		'  unit-test            Run the Swift Testing unit suite.' \
 		'  comptest             Rebuild the bundled comptest helper.' \
@@ -109,6 +110,11 @@ help:
 		'  VERSION, runs the tests, builds and verifies the disk images, commits the' \
 		'  bump, tags v1.2.3 locally and prints the push commands. It never pushes.' \
 		'  create-dmg is required for the dmg targets: brew install create-dmg.'
+
+# AirBattery.xcodeproj is generated from project.yml. Edit the spec, not the
+# project file, then run `make project`.
+project:
+	xcodegen generate
 
 build:
 	xcodebuild -project AirBattery.xcodeproj -scheme AirBattery -configuration Debug \
