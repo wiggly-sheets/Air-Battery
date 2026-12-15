@@ -11,7 +11,7 @@ ARM_DERIVED   = build/arm64
 INTEL_DERIVED = build/x86_64
 APP_ARM_PATH   = $(PRODUCTS_DIR)/AirBattery-arm64.app
 APP_INTEL_PATH = $(PRODUCTS_DIR)/AirBattery-x86_64.app
-INSTALL_DIR ?= $(HOME)/Applications
+INSTALL_DIR ?= /Applications
 INSTALL_PATH = $(INSTALL_DIR)/$(APP_BUNDLE)
 VERSION      := $(shell cat VERSION 2>/dev/null || echo 0.0.0)
 RELEASE_DIR  = release
@@ -97,8 +97,8 @@ help:
 		'  release-artifacts    Build both disk images and release/checksums.txt, then verify the checksums.' \
 		'  release-notes VERSION=x.y.z  Print the changelog section of a version.' \
 		'  release VERSION=x.y.z  Bump the changelog and VERSION, test, build, verify, commit and tag.' \
-		'  install              Build and copy the host architecture app into ~/Applications.' \
-		'  run                  Install and launch the app from ~/Applications.' \
+		'  install              Build and copy the host architecture app into /Applications.' \
+		'  run                  Install and launch the app from /Applications.' \
 		'  selftest             Install and run the in-app self-test (quit AirBattery first).' \
 		'  clean                Remove the build output and the release directory.' \
 		'' \

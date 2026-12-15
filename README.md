@@ -151,7 +151,7 @@ make app                            # arm64 and x86_64 Release bundles
 make release-artifacts VERSION=1.6.9 # both disk images and checksums.txt
 make verify VERSION=1.6.9           # version, architecture, bundles, signature
 make release VERSION=1.6.9          # bump, test, build, verify, commit, tag
-make install                        # host-architecture app into ~/Applications
+make install                        # host-architecture app into /Applications
 make project                        # regenerate the Xcode project from project.yml (XcodeGen)
 ```
 
