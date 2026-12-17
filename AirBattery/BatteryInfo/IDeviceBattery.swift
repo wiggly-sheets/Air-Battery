@@ -14,6 +14,7 @@ class IDeviceBattery {
     private let scanLock = NSLock()
     private var scanRunning = false
     private var scanQueued = false
+    private var lastPolled: [String: Double] = [:]
     @AppStorage("readPencil") var readPencil = false
     @AppStorage("readIDevice") var readIDevice = true
     @AppStorage("updateInterval") var updateInterval = 1
@@ -50,7 +51,9 @@ class IDeviceBattery {
         // a real repeating timer, matching the same interval pattern already used by
         // BTDBattery.swift/BLEBattery.swift, so this refreshes on its own regardless of
         // whether the popover is open.
-        let interval = TimeInterval(59 * updateInterval)
+        // Presence checks run often so an intermittent Wi-Fi sync endpoint is caught;
+        // full battery reads stay on the per-type refreshIntervalSeconds schedule.
+        let interval = TimeInterval(30)
         scanTimer = Timer.scheduledTimer(timeInterval: interval, target: self, selector: #selector(scanDevices), userInfo: nil, repeats: true)
         print("ℹ️ Start scanning iDevice devices...")
         scanDevices()
@@ -102,100 +105,79 @@ class IDeviceBattery {
         }
     }
     
+    private func pollIDevice(_ id: String, connectType: String, now: Double) {
+        if let d = AirBatteryModel.getByID(id),
+           !idevicePollDue(lastUpdate: lastPolled[id] ?? 0, now: now, intervalSeconds: refreshIntervalSeconds(for: d.deviceType)) {
+            return
+        }
+        if writeBatteryInfo(id, connectType) {
+            lastPolled[id] = now
+            if let updated = AirBatteryModel.getByID(id) { getPencil(d: updated, type: connectType) }
+        }
+    }
+
     func getIDeviceBattery() {
-        // Was: `result.components(separatedBy: .newlines)` with no filtering, which can hand
-        // us an empty trailing "" id whenever idevice_id's output ends in a newline (nearly
-        // always) - wasting a scan cycle on a lookup that can never succeed. Now filtered out.
+        let now = Date().timeIntervalSince1970
         if let result = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/idevice_id", arguments: ["-n"], timeout: 10) {
             for id in result.components(separatedBy: .newlines).filter({ !$0.isEmpty }) {
-                if let d = AirBatteryModel.getByID(id) {
-                    if idevicePollDue(lastUpdate: d.lastUpdate, now: Date().timeIntervalSince1970, intervalSeconds: refreshIntervalSeconds(for: d.deviceType)) {
-                        writeBatteryInfo(id, "-n")
-                        getPencil(d: d, type: "-n")
-                    }
-                } else {
-                    // Was: only called writeBatteryInfo() here and never checked for a Pencil
-                    // on this same pass. For a brand-new device (this is the first time
-                    // AirBattery has ever seen this iPad's id, hence getByID returning nil),
-                    // that meant the very first opportunity to notice a connected Pencil was
-                    // always skipped, silently costing a full scan cycle before Pencil
-                    // discovery could even begin - on top of the already-warned 10+ minute
-                    // first-discovery time. writeBatteryInfo() runs synchronously (via
-                    // process(), which blocks until the CLI tool exits), so the device is
-                    // already recorded in AirBatteryModel by the time it returns - fetch it
-                    // back and check for a Pencil immediately instead of waiting a cycle.
-                    writeBatteryInfo(id, "-n")
-                    if let newD = AirBatteryModel.getByID(id) { getPencil(d: newD, type: "-n") }
-                }
+                pollIDevice(id, connectType: "-n", now: now)
             }
         }
         if let result = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/idevice_id", arguments: ["-l"], timeout: 5) {
             for id in result.components(separatedBy: .newlines).filter({ !$0.isEmpty }) {
-                if let d = AirBatteryModel.getByID(id) {
-                    if idevicePollDue(lastUpdate: d.lastUpdate, now: Date().timeIntervalSince1970, intervalSeconds: refreshIntervalSeconds(for: d.deviceType)) {
-                        writeBatteryInfo(id, "")
-                        getPencil(d: d)
-                    }
-                } else {
-                    writeBatteryInfo(id, "")
-                    if let newD = AirBatteryModel.getByID(id) { getPencil(d: newD) }
-                }
+                pollIDevice(id, connectType: "", now: now)
             }
         }
     }
     
-    func writeBatteryInfo(_ id: String, _ connectType: String) {
+    @discardableResult
+    func writeBatteryInfo(_ id: String, _ connectType: String) -> Bool {
         //print("ℹ️ Getting Battery Info for \(id)")
         let lastUpdate = Date().timeIntervalSince1970
+        let source: DeviceUpdateSource = connectType == "" ? .usb : .network
         if connectType == "" { _ = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/wificonnection", arguments: ["-u", id, "true"], timeout: 5) }
-        if let deviceInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/ideviceinfo", arguments: [connectType, "-u", id], timeout: 15){
-            let i = deviceInfo.components(separatedBy: .newlines)
-            if let deviceName = i.filter({ $0.contains("DeviceName") }).first?.components(separatedBy: ": ").last,
-               let model = i.filter({ $0.contains("ProductType") }).first?.components(separatedBy: ": ").last,
-               let type = i.filter({ $0.contains("DeviceClass") }).first?.components(separatedBy: ": ").last {
-                if let batteryInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/ideviceinfo", arguments: [connectType, "-u", id, "-q", "com.apple.mobile.battery"], timeout: 15) {
-                    let b = batteryInfo.components(separatedBy: .newlines)
-                    // Was force-unwrapping (!) Int(level)/Bool(charging) below. If the CLI tool's output
-                    // is ever missing a field, has extra whitespace, or the value isn't exactly "true"/
-                    // "false", these force-unwraps crash the whole process on this background thread —
-                    // which was silently killing AirBattery mid-scan, right as it tried to read the Watch's
-                    // battery, so the Watch's entry never got written and eventually aged out of the list.
-                    // Switched to safe parsing (with whitespace trimming) that just skips a bad reading
-                    // instead of crashing.
-                    guard
-                        let levelStr = b.filter({ $0.contains("BatteryCurrentCapacity") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
-                        let chargingStr = b.filter({ $0.contains("BatteryIsCharging") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
-                        let level = Int(levelStr),
-                        let charging = Bool(chargingStr)
-                    else {
-                        print("⚠️ Failed to parse battery info for \(deviceName), skipping this update")
-                        return
-                    }
-                    AirBatteryModel.updateDevice(Device(deviceID: id, deviceType: type, deviceName: deviceName, deviceModel: model, batteryLevel: level, isCharging: charging ? 1 : 0, lastUpdate: lastUpdate))
-                    // comptest is built from the source in AirBattery/libimobiledevice
-                    // (run `make comptest` after editing it). It looks the device up
-                    // directly instead of waiting for a usbmuxd attach event, so a
-                    // Wi-Fi-only device no longer runs into this call's timeout and then
-                    // crashes on an uninitialized idevice_t. The timeout stays as a guard:
-                    // this runs on a background thread (see scanDevices()), and a hung
-                    // helper would block the scan forever without the kill logic that
-                    // process() only enables when timeout != 0.
-                    if let watchInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/comptest", arguments: [id], timeout: 15) {
-                        let w = watchInfo.components(separatedBy: .newlines)
-                        if let watchID = w.filter({ $0.contains("Checking watch") }).first?.components(separatedBy: " ").last,
-                           let watchName = w.filter({ $0.contains("DeviceName") }).first?.components(separatedBy: ": ").last,
-                           let watchModel = w.filter({ $0.contains("ProductType") }).first?.components(separatedBy: ": ").last,
-                           let watchLevelStr = w.filter({ $0.contains("BatteryCurrentCapacity") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
-                           let watchChargingStr = w.filter({ $0.contains("BatteryIsCharging") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                            if let watchLevel = Int(watchLevelStr), let watchCharging = Bool(watchChargingStr) {
-                                AirBatteryModel.updateDevice(Device(deviceID: watchID, deviceType: "Watch", deviceName: watchName, deviceModel: watchModel, batteryLevel: watchLevel, isCharging: watchCharging ? 1 : 0, parentName: deviceName, lastUpdate: lastUpdate))
-                            } else {
-                                print("⚠️ Failed to parse Watch battery info for \(watchName), skipping this update")
-                            }
-                        }
-                    }
+        guard let deviceInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/ideviceinfo", arguments: [connectType, "-u", id], timeout: 15) else { return false }
+        let i = deviceInfo.components(separatedBy: .newlines)
+        guard let deviceName = i.filter({ $0.contains("DeviceName") }).first?.components(separatedBy: ": ").last,
+              let model = i.filter({ $0.contains("ProductType") }).first?.components(separatedBy: ": ").last,
+              let type = i.filter({ $0.contains("DeviceClass") }).first?.components(separatedBy: ": ").last,
+              let batteryInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/ideviceinfo", arguments: [connectType, "-u", id, "-q", "com.apple.mobile.battery"], timeout: 15) else { return false }
+        let b = batteryInfo.components(separatedBy: .newlines)
+        guard
+            let levelStr = b.filter({ $0.contains("BatteryCurrentCapacity") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
+            let chargingStr = b.filter({ $0.contains("BatteryIsCharging") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
+            let level = Int(levelStr),
+            let charging = Bool(chargingStr)
+        else {
+            print("⚠️ Failed to parse battery info for \(deviceName), skipping this update")
+            return false
+        }
+        let externalConnected = batteryFlag("ExternalConnected", in: b)
+        let fullyCharged = batteryFlag("FullyCharged", in: b)
+        let status = ideviceChargingStatus(isCharging: charging, externalConnected: externalConnected, fullyCharged: fullyCharged)
+        AirBatteryModel.updateDevice(Device(deviceID: id, deviceType: type, deviceName: deviceName, deviceModel: model, batteryLevel: level, isCharging: status, isCharged: fullyCharged, acPowered: externalConnected || fullyCharged, lastUpdate: lastUpdate), source: source)
+        if let watchInfo = process(path: "\(Bundle.main.resourcePath!)/libimobiledevice/bin/comptest", arguments: [id], timeout: 15) {
+            let w = watchInfo.components(separatedBy: .newlines)
+            if let watchID = w.filter({ $0.contains("Checking watch") }).first?.components(separatedBy: " ").last,
+               let watchName = w.filter({ $0.contains("DeviceName") }).first?.components(separatedBy: ": ").last,
+               let watchModel = w.filter({ $0.contains("ProductType") }).first?.components(separatedBy: ": ").last,
+               let watchLevelStr = w.filter({ $0.contains("BatteryCurrentCapacity") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let watchChargingStr = w.filter({ $0.contains("BatteryIsCharging") }).first?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                if let watchLevel = Int(watchLevelStr), let watchCharging = Bool(watchChargingStr) {
+                    let watchExternal = batteryFlag("ExternalConnected", in: w)
+                    let watchFull = batteryFlag("FullyCharged", in: w)
+                    let watchStatus = ideviceChargingStatus(isCharging: watchCharging, externalConnected: watchExternal, fullyCharged: watchFull)
+                    AirBatteryModel.updateDevice(Device(deviceID: watchID, deviceType: "Watch", deviceName: watchName, deviceModel: watchModel, batteryLevel: watchLevel, isCharging: watchStatus, isCharged: watchFull, acPowered: watchExternal || watchFull, parentName: deviceName, lastUpdate: lastUpdate), source: source)
+                } else {
+                    print("⚠️ Failed to parse Watch battery info for \(watchName), skipping this update")
                 }
             }
         }
+        return true
+    }
+
+    private func batteryFlag(_ key: String, in lines: [String]) -> Bool {
+        guard let value = lines.first(where: { $0.contains(key) })?.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return Bool(value) ?? false
     }
 }

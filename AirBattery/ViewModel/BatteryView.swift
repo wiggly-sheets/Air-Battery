@@ -382,23 +382,33 @@ struct mainBatteryView: View {
 
 struct BatteryLevelView: View {
     var item: Device
-    
+
+    private var showsPowerIcon: Bool {
+        item.deviceID == "@MacInternalBattery" ? item.acPowered : item.isCharging != 0
+    }
+
+    private var usesBolt: Bool {
+        item.deviceID == "@MacInternalBattery"
+            ? (item.isCharging != 0 || item.isCharged)
+            : item.isCharging != 5
+    }
+
     var body: some View {
         Group {
-            if item.acPowered {
+            if showsPowerIcon {
                 HStack(spacing: -1) {
                     Text("\(item.batteryLevel)")
                         .font(.system(size: item.batteryLevel > 99 ? 10 : 11, weight: .medium))
                         .tracking(item.batteryLevel > 99 ? -0.3 : 0)
                         .offset(y: item.batteryLevel > 99 ? 0.4 : 0.5)
-                    Image((item.isCharging != 0 || item.isCharged) ? "bolt.fill" : "powerplug.portrait.fill")
+                    Image(usesBolt ? "bolt.fill" : "powerplug.portrait.fill")
                         .resizable().scaledToFit()
                         .frame(width: 5)
                         .padding(.leading, 1)
                         .offset(y:item.batteryLevel < 100 ? 0.5 : 0)
                 }
                 .offset(x: item.batteryLevel < 100 ? 0.5 : -0.5)
-                .offset(y: (item.acPowered && item.batteryLevel < 100) ? -0.5 : 0)
+                .offset(y: item.batteryLevel < 100 ? -0.5 : 0)
             } else {
                 Text("\(item.batteryLevel)")
                     .font(.system(size: 11, weight: .medium))

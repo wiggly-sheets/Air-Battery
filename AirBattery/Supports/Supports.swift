@@ -99,8 +99,9 @@ class LogReader {
                 let type = json["type"] as? String ?? "hid"
                 let time = json["time"] as? String ?? ""
                 guard !mac.isEmpty, let level = json["level"] as? Int else { continue }
-                let status = (json["status"] as? String == "+") ? 1 : 0
                 if name.isEmpty { name = "\(type) (\(mac))" }
+                let existingStatus = AirBatteryModel.getByName(name)?.isCharging ?? 0
+                let status = logReaderChargingStatus(json["status"] as? String ?? "", existing: existingStatus)
                 AirBatteryModel.updateDevice(Device(deviceID: mac, deviceType: type, deviceName: name, batteryLevel: min(100, max(0, level)), isCharging: status, parentName: parent, lastUpdate: Date().timeIntervalSince1970, realUpdate: isoFormatter.date(from: time)?.timeIntervalSince1970 ?? 0.0))
             }
         }
@@ -909,4 +910,45 @@ let macProList = ["MacPro1,1": "macpro.gen1.fill", "MacPro2,1": "macpro.gen1.fil
 /// refresh minutes (floored by the global update interval at the call site) x 60.
 func idevicePollDue(lastUpdate: Double, now: Double, intervalSeconds: Double) -> Bool {
     intervalSeconds <= 0 || now - lastUpdate >= intervalSeconds
+}
+
+/// Maps an iDevice battery-domain reading to the app's charging state. 5 means
+/// externally powered but not topping up (Mac plug icon), 1 means charging.
+func ideviceChargingStatus(isCharging: Bool, externalConnected: Bool, fullyCharged: Bool) -> Int {
+    if isCharging && !fullyCharged { return 1 }
+    if externalConnected || fullyCharged { return 5 }
+    return 0
+}
+
+/// logReader reports "+" charging, "-" not charging, and "?" unknown.
+func logReaderChargingStatus(_ status: String, existing: Int) -> Int {
+    switch status {
+    case "+": return 1
+    case "-": return 0
+    default: return existing
+    }
+}
+
+/// Latches a level rise as charging for a while so BLE reads that plateau do not
+/// clear the bolt between scans. A drop clears it immediately.
+struct BLEChargingLatch {
+    static let holdSeconds: Double = 25 * 60
+    private var lastLevels: [String: Int] = [:]
+    private var chargingUntil: [String: Double] = [:]
+
+    mutating func update(name: String, level: Int, now: Double) -> Bool {
+        if let last = lastLevels[name] {
+            if level > last {
+                chargingUntil[name] = now + Self.holdSeconds
+            } else if level < last {
+                chargingUntil.removeValue(forKey: name)
+            }
+        }
+        lastLevels[name] = level
+        guard let until = chargingUntil[name], until > now else {
+            chargingUntil.removeValue(forKey: name)
+            return false
+        }
+        return true
+    }
 }

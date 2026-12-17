@@ -119,8 +119,9 @@ class BTDBattery {
                 continue
             }
             var name = (d["name"] as? String) ?? ""
-            let status = statusStr == "+" ? 1 : 0
             if name == "" { name = "\(type) (\(mac))" }
+            let existingStatus = AirBatteryModel.getByName(name)?.isCharging ?? 0
+            let status = logReaderChargingStatus(statusStr, existing: existingStatus)
             if connected.contains(mac) {
                 allDevicesLock.lock()
                 if allDevices.firstIndex(of: name) == nil { allDevices.append(name) }

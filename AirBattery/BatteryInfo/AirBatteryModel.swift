@@ -17,6 +17,13 @@ struct btdDevice: Codable, Equatable {
     let level: Int
 }
 
+enum DeviceUpdateSource {
+    case ble
+    case network
+    case usb
+    case other
+}
+
 struct Device: Hashable, Codable {
     var hasBattery: Bool = true
     var deviceID: String
@@ -85,6 +92,8 @@ class AirBatteryModel {
         }
     }
     private static let updateDeviceLock = NSLock()
+    private static var sourceInfo: [String: (source: DeviceUpdateSource, time: Double)] = [:]
+    static let authoritativeFreshSeconds: Double = 10 * 60
     // Tracks which device IDs a low-battery notification has already been sent for, so we
     // fire once per drop below the threshold instead of once per scan (scans run every
     // updateInterval minutes, and a device can sit below the threshold for a long time).
@@ -114,7 +123,7 @@ class AirBatteryModel {
         devicesLock.unlock()
     }
 
-    static func updateDevice(_ device: Device) {
+    static func updateDevice(_ device: Device, source: DeviceUpdateSource = .other) {
         //let blockedItems = (ud.object(forKey: "blockedDevices") as? [String]) ?? [String]()
         //if blockedItems.contains(device.deviceName) { return }
         // Was gated by the broken Bool "lock" described above - just dropped the update
@@ -124,28 +133,53 @@ class AirBatteryModel {
         // concurrent updates from different subsystems queue up safely instead of racing or
         // silently dropping.
         var unchanged = false
+        var updated = device
         mutateDevices { devices in
-            if let index = devices.firstIndex(where: { $0.deviceName == device.deviceName }) {
+            let index = devices.firstIndex(where: { $0.deviceID == device.deviceID })
+                ?? devices.firstIndex(where: { $0.deviceName == device.deviceName })
+            if let index = index {
                 let existing = devices[index]
-                unchanged = existing.batteryLevel == device.batteryLevel
-                    && existing.isCharging == device.isCharging
-                    && existing.isCharged == device.isCharged
-                    && existing.acPowered == device.acPowered
-                    && existing.lowPower == device.lowPower
-                    && existing.isPaused == device.isPaused
-                    && existing.isHidden == device.isHidden
-                    && existing.hasBattery == device.hasBattery
-                    && existing.deviceType == device.deviceType
-                    && existing.deviceModel == device.deviceModel
-                    && existing.parentName == device.parentName
-                    && existing.deviceID == device.deviceID
-                devices[index] = device
+                var incoming = device
+                let now = incoming.lastUpdate
+                let info = sourceInfo[existing.deviceName]
+                let authoritativeFresh = (info?.source == .network || info?.source == .usb)
+                    && now - (info?.time ?? 0) < authoritativeFreshSeconds
+                if source == .ble {
+                    // BLE's generic 2A19 read has only a rough charging guess and a
+                    // CoreBluetooth UUID, so keep the network/USB identity and recent
+                    // authoritative charging state.
+                    incoming.deviceID = existing.deviceID
+                    if authoritativeFresh {
+                        incoming.isCharging = existing.isCharging
+                        incoming.isCharged = existing.isCharged
+                        incoming.acPowered = existing.acPowered
+                    } else {
+                        sourceInfo[existing.deviceName] = (.ble, now)
+                    }
+                } else {
+                    sourceInfo[incoming.deviceName] = (source, now)
+                }
+                unchanged = existing.batteryLevel == incoming.batteryLevel
+                    && existing.isCharging == incoming.isCharging
+                    && existing.isCharged == incoming.isCharged
+                    && existing.acPowered == incoming.acPowered
+                    && existing.lowPower == incoming.lowPower
+                    && existing.isPaused == incoming.isPaused
+                    && existing.isHidden == incoming.isHidden
+                    && existing.hasBattery == incoming.hasBattery
+                    && existing.deviceType == incoming.deviceType
+                    && existing.deviceModel == incoming.deviceModel
+                    && existing.parentName == incoming.parentName
+                    && existing.deviceID == incoming.deviceID
+                devices[index] = incoming
+                updated = incoming
             } else {
+                sourceInfo[device.deviceName] = (source, device.lastUpdate)
                 devices.append(device)
             }
         }
-        if !unchanged { checkLowBattery(device) }
-        BatteryHistoryStore.shared.record(deviceName: device.deviceName, level: device.batteryLevel, charging: device.isCharging != 0 || device.isCharged, acPowered: device.acPowered)
+        if !unchanged { checkLowBattery(updated) }
+        BatteryHistoryStore.shared.record(deviceName: updated.deviceName, level: updated.batteryLevel, charging: updated.isCharging != 0 || updated.isCharged, acPowered: updated.acPowered)
     }
 
     // New: low-battery notification. Reuses the existing createNotification() helper

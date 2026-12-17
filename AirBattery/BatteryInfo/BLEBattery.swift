@@ -103,6 +103,7 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var otherAppleDevices: [String] = []
     var bleDevicesLevel: [String:UInt8] = [:]
     var bleDevicesVendor: [String:String] = [:]
+    var chargingLatch = BLEChargingLatch()
     var scanTimer: Timer?
     // Tracks how many characteristic reads are still outstanding for a peripheral we
     // connected to just to read its battery/model/vendor info, keyed by peripheral
@@ -322,22 +323,16 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 let now = Date().timeIntervalSince1970
                 let level = Int(data[0])
                 if level > 100 { return }
-                var charging = 0
-                //if let lastLevel = bleDevicesLevel[deviceName], cStatusOfBLE {
-                if let lastLevel = bleDevicesLevel[deviceName] {
-                    if level > lastLevel { charging = 1 }
-                    //if level < lastLevel { charging = 0 }
-                }
+                let charging = chargingLatch.update(name: deviceName, level: level, now: now) ? 1 : 0
                 bleDevicesLevel[deviceName] = data[0]
                 if var device = AirBatteryModel.getByName(deviceName) {
-                    device.deviceID = peripheral.identifier.uuidString
                     device.batteryLevel = level
                     device.lastUpdate = now
-                    if charging != -1 { device.isCharging = charging }
-                    AirBatteryModel.updateDevice(device)
+                    device.isCharging = charging
+                    AirBatteryModel.updateDevice(device, source: .ble)
                 } else {
                     let device = Device(deviceID: peripheral.identifier.uuidString, deviceType: getType(deviceName), deviceName: deviceName, batteryLevel: level, isCharging: charging, lastUpdate: now)
-                    AirBatteryModel.updateDevice(device)
+                    AirBatteryModel.updateDevice(device, source: .ble)
                 }
             }
         }
@@ -361,7 +356,7 @@ class BLEBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         device.deviceType = getType(deviceName)
                     }
                     device.lastUpdate = Date().timeIntervalSince1970
-                    AirBatteryModel.updateDevice(device)
+                    AirBatteryModel.updateDevice(device, source: .ble)
                 }
             }
         }

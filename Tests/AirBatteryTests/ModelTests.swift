@@ -103,6 +103,36 @@ struct AirBatteryModelTests {
         #expect(devices.contains { $0.deviceName == "B" })
     }
 
+    @Test("network identity and charging outrank recent BLE updates")
+    func sourcePriority() {
+        setDevices([])
+        defer { setDevices([]) }
+        withDefaults(["lowBatteryAlert": false, "disappearTime": -1]) {
+            let t = 10_000.0
+            AirBatteryModel.updateDevice(makeDevice(name: "iPhone", id: "BLE-uuid", level: 80, lastUpdate: t), source: .ble)
+            AirBatteryModel.updateDevice(makeDevice(name: "iPhone", id: "UDID", level: 81, charging: 1, lastUpdate: t + 1), source: .network)
+            #expect(AirBatteryModel.getByName("iPhone")?.deviceID == "UDID")
+            AirBatteryModel.updateDevice(makeDevice(name: "iPhone", id: "BLE-uuid", level: 82, lastUpdate: t + 60), source: .ble)
+            let fresh = AirBatteryModel.getByName("iPhone")
+            #expect(fresh?.deviceID == "UDID")
+            #expect(fresh?.batteryLevel == 82)
+            #expect(fresh?.isCharging == 1)
+            AirBatteryModel.updateDevice(makeDevice(name: "iPhone", id: "BLE-uuid", level: 83, lastUpdate: t + 700), source: .ble)
+            #expect(AirBatteryModel.getByName("iPhone")?.isCharging == 0)
+        }
+    }
+
+    @Test("updateDevice matches by ID before name")
+    func matchByID() {
+        setDevices([makeDevice(name: "BLE name", id: "UDID")])
+        defer { setDevices([]) }
+        withDefaults(["lowBatteryAlert": false]) {
+            AirBatteryModel.updateDevice(makeDevice(name: "Renamed", id: "UDID"), source: .network)
+            #expect(devices.count == 1)
+            #expect(devices.first?.deviceName == "Renamed")
+        }
+    }
+
     @Test("hideDevice and unhideDevice only touch the named device")
     func hideUnhide() {
         setDevices([makeDevice(name: "A", id: "1"), makeDevice(name: "B", id: "2")])

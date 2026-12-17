@@ -453,4 +453,38 @@ struct InternalBatteryDeepTests {
         #expect(idevicePollDue(lastUpdate: 100, now: 100, intervalSeconds: 0))
         #expect(!idevicePollDue(lastUpdate: 100, now: 1000, intervalSeconds: 901))
     }
+
+    @Test("iDevice charging states include plugged-not-charging")
+    func chargingStatus() {
+        #expect(ideviceChargingStatus(isCharging: true, externalConnected: true, fullyCharged: false) == 1)
+        #expect(ideviceChargingStatus(isCharging: false, externalConnected: true, fullyCharged: false) == 5)
+        #expect(ideviceChargingStatus(isCharging: true, externalConnected: true, fullyCharged: true) == 5)
+        #expect(ideviceChargingStatus(isCharging: false, externalConnected: false, fullyCharged: false) == 0)
+    }
+
+    @Test("logReader unknown status keeps existing charging state")
+    func unknownStatus() {
+        #expect(logReaderChargingStatus("+", existing: 0) == 1)
+        #expect(logReaderChargingStatus("-", existing: 1) == 0)
+        #expect(logReaderChargingStatus("?", existing: 1) == 1)
+        #expect(logReaderChargingStatus("", existing: 0) == 0)
+    }
+
+    @Test("BLE charging latch holds across plateaus and clears on drop")
+    func chargingLatch() {
+        var latch = BLEChargingLatch()
+        let t = 1_000.0
+        var charging = latch.update(name: "Phone", level: 50, now: t)
+        #expect(!charging)
+        charging = latch.update(name: "Phone", level: 51, now: t + 60)
+        #expect(charging)
+        charging = latch.update(name: "Phone", level: 51, now: t + 60 + 24 * 60)
+        #expect(charging)
+        charging = latch.update(name: "Phone", level: 51, now: t + 60 + 25 * 60 + 1)
+        #expect(!charging)
+        charging = latch.update(name: "Phone", level: 60, now: t + 1600)
+        #expect(charging)
+        charging = latch.update(name: "Phone", level: 59, now: t + 1660)
+        #expect(!charging)
+    }
 }
