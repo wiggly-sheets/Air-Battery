@@ -338,8 +338,8 @@ struct popover: View {
     // rather than trusting pmset's own (often silent) output.
     @State private var overLowPowerButton = false
     @State private var isLowPowerMode = getLowPowerModeEnabled()
-    @State private var overInfoButton = false
     @State private var overSettButton = false
+    @State private var overQuitButton = false
     @State private var overReloButton = false
     @State private var overStack = -1
     @State private var overStack2 = -1
@@ -458,74 +458,6 @@ struct popover: View {
                         }
                 }
                 HStack(spacing: 4){
-                    Button(action: {
-                        NSApp.terminate(nil)
-                    }, label: {
-                        Image(systemName: "power")
-                            .font(.system(size: 14))
-                            .frame(width: 14, height: 14, alignment: .center)
-                            .foregroundColor(.secondary)
-                            .opacity(0.7)
-                    })
-                    .buttonStyle(PlainButtonStyle())
-                    .help("Quit AirBattery".local)
-                    .accessibilityLabel("Quit AirBattery".local)
-                    Button(action: {
-                        dockWindow.orderOut(nil)
-                        statusBarItem.menu?.cancelTracking()
-                        openAboutPanel()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2){
-                            NSApp.activate(ignoringOtherApps: true)
-                        }
-                    }, label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 14))
-                            .frame(width: 14, height: 14, alignment: .center)
-                            .foregroundColor(overInfoButton ? .accentColor : .secondary)
-                            .opacity(overInfoButton ? 1 : 0.7)
-                    })
-                    .buttonStyle(PlainButtonStyle())
-                    .help("About AirBattery".local)
-                    .accessibilityLabel("About AirBattery".local)
-                    .onHover{ hovering in overInfoButton = hovering }
-                    Button(action: {
-                        dockWindow.orderOut(nil)
-                        statusBarItem.menu?.cancelTracking()
-                        openSettingPanel()
-                    }, label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 14))
-                            .frame(width: 14, height: 14, alignment: .center)
-                            .foregroundColor(overSettButton ? .accentColor : .secondary)
-                            .opacity(overSettButton ? 1 : 0.7)
-                    })
-                    .buttonStyle(PlainButtonStyle())
-                    .help("Open Settings (Command-Comma)".local)
-                    .accessibilityLabel("Settings".local)
-                    .onHover{ hovering in overSettButton = hovering }
-                    // Fixes issue #129/#117 (feature request): quick Low Power Mode toggle.
-                    Button(action: {
-                        let turningOn = !isLowPowerMode
-                        // pmset requires root. The first toggle installs a sudoers rule
-                        // limited to the two lowpowermode commands, so later toggles run
-                        // without a password prompt.
-                        CommandLineTool.setLowPowerMode(turningOn)
-                        // Re-read the public API instead of trusting pmset's output.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                            isLowPowerMode = getLowPowerModeEnabled()
-                        }
-                    }, label: {
-                        Image(systemName: isLowPowerMode ? "leaf.circle.fill" : "leaf.circle")
-                            .font(.system(size: 14))
-                            .frame(width: 14, height: 14, alignment: .center)
-                            .foregroundColor(isLowPowerMode ? .myGreen : (overLowPowerButton ? .accentColor : .secondary))
-                            .opacity(overLowPowerButton || isLowPowerMode ? 1 : 0.7)
-                    })
-                    .buttonStyle(PlainButtonStyle())
-                    .help("Toggle Low Power Mode".local)
-                    .accessibilityLabel((isLowPowerMode ? "Turn off Low Power Mode" : "Turn on Low Power Mode").local)
-                    .onHover{ hovering in overLowPowerButton = hovering }
-                    Spacer()
                     if nearCast {
                         Button(action: {
                             netcastService.refeshAll()
@@ -551,6 +483,57 @@ struct popover: View {
                         .accessibilityLabel("Refresh".local)
                         .onHover{ hovering in overReloButton = hovering }
                     }
+                    Spacer()
+                    // Fixes issue #129/#117 (feature request): quick Low Power Mode toggle.
+                    Button(action: {
+                        let turningOn = !isLowPowerMode
+                        // pmset requires root. The first toggle installs a sudoers rule
+                        // limited to the two lowpowermode commands, so later toggles run
+                        // without a password prompt.
+                        CommandLineTool.setLowPowerMode(turningOn)
+                        // Re-read the public API instead of trusting pmset's output.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            isLowPowerMode = getLowPowerModeEnabled()
+                        }
+                    }, label: {
+                        Image(systemName: isLowPowerMode ? "leaf.circle.fill" : "leaf.circle")
+                            .font(.system(size: 14))
+                            .frame(width: 14, height: 14, alignment: .center)
+                            .foregroundColor(isLowPowerMode ? .myGreen : (overLowPowerButton ? .accentColor : .secondary))
+                            .opacity(overLowPowerButton || isLowPowerMode ? 1 : 0.7)
+                    })
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Toggle Low Power Mode".local)
+                    .accessibilityLabel((isLowPowerMode ? "Turn off Low Power Mode" : "Turn on Low Power Mode").local)
+                    .onHover{ hovering in overLowPowerButton = hovering }
+                    Button(action: {
+                        dockWindow.orderOut(nil)
+                        statusBarItem.menu?.cancelTracking()
+                        openSettingPanel()
+                    }, label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 14))
+                            .frame(width: 14, height: 14, alignment: .center)
+                            .foregroundColor(overSettButton ? .accentColor : .secondary)
+                            .opacity(overSettButton ? 1 : 0.7)
+                    })
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Open Settings (Command-Comma)".local)
+                    .accessibilityLabel("Settings".local)
+                    .onHover{ hovering in overSettButton = hovering }
+                    Button(action: {
+                        NSApp.terminate(nil)
+                    }, label: {
+                        Image(systemName: "power")
+                            .font(.system(size: 11))
+                            .frame(width: 11, height: 11, alignment: .center)
+                            .foregroundColor(overQuitButton ? .red : .secondary)
+                            .opacity(overQuitButton ? 1 : 0.7)
+                    })
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Quit AirBattery".local)
+                    .accessibilityLabel("Quit AirBattery".local)
+                    .onHover{ hovering in overQuitButton = hovering }
                 }
                 .offset(y: -3.5)
                 .padding(.horizontal, 5)
