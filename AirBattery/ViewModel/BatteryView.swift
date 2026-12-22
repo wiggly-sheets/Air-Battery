@@ -106,7 +106,7 @@ struct menuBatteryStyle: View {
                     ZStack(alignment: .leading) {
                         Image("battery.100percent")
                             .resizable().scaledToFit()
-                            .frame(width: 27)
+                            .frame(width: 27, height: 14)
                             .opacity(0.4)
                             .mask(
                                 HStack {
@@ -117,7 +117,7 @@ struct menuBatteryStyle: View {
                         Image("battery.100percent")
                             .resizable().scaledToFit()
                             .foregroundColor(effectiveColorful ? Color(getPowerColor(item) + "2") : (item.batteryLevel <= 10 ? .red : .primary))
-                            .frame(width: 27)
+                            .frame(width: 27, height: 14)
                             .mask(
                                 HStack {
                                     Rectangle().frame(width: max(2, CGFloat(item.batteryLevel) / 100 * 27))
