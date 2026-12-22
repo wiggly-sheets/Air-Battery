@@ -5,6 +5,8 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
 
 
 ### Added
