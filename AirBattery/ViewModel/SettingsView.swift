@@ -134,7 +134,7 @@ struct GeneralView: View {
                         // Was calling the legacy SMLoginItemSetEnabled directly, hardcoded to
                         // the original developer's helper identifier ("com.lihaoyun6.AirBatteryHelper")
                         // - on this patched build, the actual embedded helper is signed as
-                        // "com.callieskye.AirBatteryHelper", so every toggle here was asking
+                        // "com.zm.AirBatteryHelper", so every toggle here was asking
                         // macOS to enable/disable a login item under the WRONG identity. That's
                         // exactly the kind of mismatch that produces a Launch Constraint
                         // Violation crash (confirmed via an actual crash report showing

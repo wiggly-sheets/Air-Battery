@@ -12,7 +12,7 @@ let fd = FileManager.default
 let ud = UserDefaults.standard
 // Unused elsewhere in this file today (ncFolder below uses AirBatteryModel.key instead), but
 // fixed to match the widget's real Bundle Identifier for correctness/future-proofing.
-let key = "com.callieskye.AirBattery.widget"
+let key = "com.zm.AirBattery.widget"
 let ncFolder = fd.urls(for: .libraryDirectory, in: .userDomainMask).first!.appendingPathComponent("Containers/\(AirBatteryModel.key)/Data/Documents/NearcastData")
 
 extension Device {

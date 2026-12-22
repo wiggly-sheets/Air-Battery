@@ -108,12 +108,12 @@ class AirBatteryModel {
     // CURRENT process's bundle identifier matches this constant, to decide whether to read/
     // write its own sandboxed Documents folder directly, or reach into the widget's
     // container from outside). Since the Bundle Identifier was changed to
-    // com.callieskye.AirBattery (and the widget extension's to com.callieskye.AirBattery.widget
+    // com.zm.AirBattery (and the widget extension's to com.zm.AirBattery.widget
     // to match), this constant silently pointed at a container that no longer corresponds to
     // either the running app or the running widget - so neither side could ever find the
     // other's data, and the widget always fell back to "AirBattery is not running" no matter
     // what state the actual app was in. Updated to match the widget's real Bundle Identifier.
-    static let key = "com.callieskye.AirBattery.widget"
+    static let key = "com.zm.AirBattery.widget"
     
     private static func mutateDevices(_ body: (inout [Device]) -> Void) {
         updateDeviceLock.lock()

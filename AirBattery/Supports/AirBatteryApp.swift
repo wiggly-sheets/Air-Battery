@@ -301,9 +301,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifi
         //if let window = NSApplication.shared.windows.first { window.close() }
         // Was hardcoded to "com.lihaoyun6.AirBatteryHelper" (the original developer's helper
         // identifier) - always false against this patched build's real helper
-        // (com.callieskye.AirBatteryHelper), so the "Launch at Login" toggle in Settings could
+        // (com.zm.AirBatteryHelper), so the "Launch at Login" toggle in Settings could
         // never correctly reflect whether it was actually enabled.
-        launchAtLogin = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.callieskye.AirBatteryHelper" }
+        launchAtLogin = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.zm.AirBatteryHelper" }
         print("⚙️ Launch AirBattery at login = \(launchAtLogin)")
         print("⚙️ Icon mode = \(showOn)")
         if ncGroupID != "" { if nearCast { netcastService.resume() } }
@@ -871,7 +871,7 @@ enum SelfTest {
         }
 
         check("pasteboard round-trip") {
-            let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.callieskye.AirBattery.selftest"))
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.zm.AirBattery.selftest"))
             pasteboard.clearContents()
             let value = "selftest-\(UUID().uuidString)"
             try expect(pasteboard.setString(value, forType: .string), "could not write to the pasteboard")

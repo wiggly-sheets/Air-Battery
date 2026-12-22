@@ -86,7 +86,7 @@ struct AirBatteryModelTests {
 
     @Test("widget container key stays in sync with the widget bundle id")
     func widgetKey() {
-        #expect(AirBatteryModel.key == "com.callieskye.AirBattery.widget")
+        #expect(AirBatteryModel.key == "com.zm.AirBattery.widget")
     }
 
     @Test("updateDevice appends new names and replaces existing ones")

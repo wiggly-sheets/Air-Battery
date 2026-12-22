@@ -1,6 +1,6 @@
 name: AirBattery
 options:
-  bundleIdPrefix: com.callieskye
+  bundleIdPrefix: com.zm
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -117,7 +117,7 @@ targets:
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: 1.4.8
-        PRODUCT_BUNDLE_IDENTIFIER: com.callie.skye.AirBatteryHelper
+        PRODUCT_BUNDLE_IDENTIFIER: com.zm.AirBatteryHelper
         PRODUCT_NAME: $(TARGET_NAME)
         SKIP_INSTALL: "YES"
         SWIFT_EMIT_LOC_STRINGS: "YES"
@@ -172,7 +172,7 @@ targets:
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: 1.6.5
-        PRODUCT_BUNDLE_IDENTIFIER: com.callieskye.AirBattery.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.zm.AirBattery.widget
         PRODUCT_NAME: $(TARGET_NAME)
         SKIP_INSTALL: "YES"
         SWIFT_EMIT_LOC_STRINGS: "YES"
@@ -279,7 +279,7 @@ targets:
           - $(PROJECT_DIR)/AirBattery/libimobiledevice/lib
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: 1.6.5
-        PRODUCT_BUNDLE_IDENTIFIER: com.callieskye.AirBattery
+        PRODUCT_BUNDLE_IDENTIFIER: com.zm.AirBattery
         PRODUCT_NAME: $(TARGET_NAME)
         SWIFT_EMIT_LOC_STRINGS: "YES"
         SWIFT_VERSION: "5.0"
