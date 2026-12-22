@@ -5,6 +5,10 @@ Based on the official [AirBattery](https://github.com/lihaoyun6/AirBattery) proj
 
 ## [Unreleased]
 
+### Fixed
+- Collapsed device rows now show the battery icon and percentage again; the iOS-style battery image had no intrinsic height.
+- The popover toolbar is right-aligned, ordered Low Power Mode, Settings, Quit, and the Quit button turns red on hover.
+
 ## [1.7.0] - 2026-12-22
 
 
